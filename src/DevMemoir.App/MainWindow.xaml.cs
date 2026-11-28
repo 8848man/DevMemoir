@@ -1,0 +1,999 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using DevMemoir.App.Capture;
+using DevMemoir.App.Data;
+using Microsoft.Data.Sqlite;
+
+namespace DevMemoir.App;
+
+public partial class MainWindow : Window
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo { public uint Size; public uint Time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
+    private delegate IntPtr MouseHookProc(int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int idHook, MouseHookProc callback, IntPtr module, uint threadId);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
+
+    private readonly AppStore _store;
+    private readonly WgcCapture _capturer = new();
+    private readonly DispatcherTimer _timer;
+    private readonly Dictionary<IntPtr, string> _lastPixels = [];
+    private string? _sessionId;
+    private IntPtr _lastWindow;
+    private bool _capturing;
+    private Task? _captureTask;
+    private bool _closingAfterCapture;
+    private bool _stopping;
+    private bool _recordingActive;
+    private bool _wasIdle;
+    private readonly MouseHookProc _mouseHookCallback;
+    private IntPtr _mouseHook;
+    private DateTimeOffset _lastCaptureAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _clickDue = DateTimeOffset.MaxValue;
+    private IntPtr _clickWindow;
+    private List<CaptureRow> _rows = [];
+    private List<CaptureRow> _selectedRows = [];
+    private List<PublicationRow> _publications = [];
+    private List<ContentRow> _contents = [];
+    private long? _selectedContentId;
+    private bool _contentDetailOpen;
+    private long? _selectedProjectId;
+    private string? _selectedSessionId;
+    private long? _detailProjectId;
+    private long? _detailCaptureId;
+    private bool _refreshing;
+    private int _recordingEpoch;
+    private bool _loading;
+    private bool _captureViewDirty;
+
+    public MainWindow(string? dataRoot = null)
+    {
+        InitializeComponent();
+        _store = new AppStore(dataRoot);
+        _store.EndInterruptedSessions();
+        _mouseHookCallback = OnMouseHook;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _timer.Tick += Tick;
+        PublicationDate.SelectedDate = DateTime.Today;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _loading = true;
+        var settings = _store.Settings;
+        ExcludedAppsText.Text = string.Join(", ", settings.ExcludedProcesses ?? []);
+        ExcludedWindowsText.Text = string.Join(Environment.NewLine, settings.ExcludedWindowTitles ?? []);
+        CleanupStartText.Text = (settings.CleanupStartBytes / (double)(1L << 30)).ToString("0.##");
+        HardCapText.Text = (settings.HardCapBytes / (double)(1L << 30)).ToString("0.##");
+        StoragePathText.Text = "로컬 자료 위치: " + _store.Root;
+        _loading = false;
+        if (settings.RecordingEnabled && !settings.Paused)
+        {
+            _sessionId = _store.StartSession();
+            _selectedSessionId = _sessionId;
+            _timer.Start();
+        }
+        if (Pages.SelectedIndex < 0) Pages.SelectedIndex = 0;
+        RefreshAll();
+        UpdateNavigation();
+    }
+
+    private void OnActivated(object sender, EventArgs e)
+    {
+        if (_captureViewDirty) RefreshAll();
+    }
+
+    private async void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (!_closingAfterCapture && _captureTask is { IsCompleted: false } pending)
+        {
+            e.Cancel = true;
+            _closingAfterCapture = true;
+            _timer.Stop();
+            _recordingEpoch++;
+            try { await pending; }
+            finally { Close(); }
+            return;
+        }
+        _recordingEpoch++;
+        _timer.Stop();
+        if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
+        if (_sessionId is not null) _store.EndSession(_sessionId);
+    }
+
+    private void StartClicked(object sender, RoutedEventArgs e)
+    {
+        if (_stopping) return;
+        var settings = _store.Settings;
+        if (!settings.ConsentGranted)
+        {
+            var choice = MessageBox.Show(
+                "DevMemoir가 현재 활성 창을 작업 중 반복 촬영하고 이 기기의 로컬 저장소에 보관합니다. 제외할 앱과 창은 설정에서 지정할 수 있습니다. 기록 종료를 누를 때까지 기록 선택이 유지되며, 앱을 다시 열어도 재개됩니다. 기록을 허용할까요?",
+                "화면 기록 허용", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (choice != MessageBoxResult.Yes) return;
+        }
+        settings = settings with { ConsentGranted = true, RecordingEnabled = true, Paused = false };
+        _store.Settings = settings;
+        _recordingEpoch++;
+        if (_sessionId is null)
+        {
+            _sessionId = _store.StartSession();
+            _selectedSessionId = _sessionId;
+        }
+        _lastWindow = IntPtr.Zero;
+        _timer.Start();
+        SetStatus("기록 중 · 다른 창으로 이동하면 활성 창을 촬영합니다.");
+        RefreshAll();
+    }
+
+    private void PauseClicked(object sender, RoutedEventArgs e)
+    {
+        var settings = _store.Settings;
+        if (!settings.RecordingEnabled) return;
+        _store.Settings = settings with { Paused = !settings.Paused };
+        _recordingEpoch++;
+        if (_store.Settings.Paused) _timer.Stop();
+        else
+        {
+            if (_sessionId is null) _sessionId = _store.StartSession();
+            _lastWindow = IntPtr.Zero;
+            _timer.Start();
+        }
+        RefreshStatus();
+    }
+
+    private async void StopClicked(object sender, RoutedEventArgs e)
+    {
+        if (_stopping) return;
+        _stopping = true;
+        var completedSessionId = _sessionId;
+        _timer.Stop();
+        _recordingEpoch++;
+        _store.Settings = _store.Settings with { RecordingEnabled = false, Paused = false };
+        StartButton.IsEnabled = false;
+        PauseButton.IsEnabled = false;
+        StopButton.IsEnabled = false;
+        if (_captureTask is { } pending) await pending;
+        if (_closingAfterCapture) return;
+        if (_sessionId is not null) _store.EndSession(_sessionId);
+        _sessionId = null;
+        _stopping = false;
+        RefreshAll();
+        if (completedSessionId is not null && _store.ListCapturesForSession(completedSessionId).Count > 0)
+            OfferSessionProjectAssignment(completedSessionId);
+    }
+
+    private void OfferSessionProjectAssignment(string sessionId)
+    {
+        var session = _store.ListSessions().FirstOrDefault(s => s.Id == sessionId);
+        if (session is null) return;
+        var choice = RelationshipDialogs.ChooseProjects(this, session, _store.ListProjects());
+        if (choice is null) return;
+        try
+        {
+            _store.SetSessionTitle(sessionId, choice.Value.Title);
+            var ids = choice.Value.Projects.ToList();
+            if (!string.IsNullOrWhiteSpace(choice.Value.NewProject))
+                ids.Add(_store.AddProject(choice.Value.NewProject));
+            _store.AssignSessionToProjects(sessionId, ids);
+            _selectedSessionId = sessionId;
+            RefreshAll();
+            SetStatus($"세션의 장면 {session.CaptureCount}장을 프로젝트 {ids.Distinct().Count()}개에 연결했습니다.");
+        }
+        catch (ArgumentException ex) { MessageBox.Show(this, ex.Message); }
+    }
+
+    private async void Tick(object? sender, EventArgs e)
+    {
+        if (_capturing || _sessionId is null) return;
+        var window = ForegroundWindow.Current();
+        if (window is null || window.ProcessName.Equals(Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastWindow = IntPtr.Zero;
+            return;
+        }
+        var settings = _store.Settings;
+        if (!settings.RecordingEnabled || settings.Paused) return;
+        if ((settings.ExcludedProcesses ?? []).Contains(window.ProcessName, StringComparer.OrdinalIgnoreCase))
+        {
+            SetStatus($"기록 중 · {window.ProcessName} 앱 제외됨. 설정에서 제외 목록을 확인하세요.");
+            return;
+        }
+        if ((settings.ExcludedWindowTitles ?? []).Contains(window.Title, StringComparer.OrdinalIgnoreCase))
+        {
+            SetStatus("기록 중 · 현재 창 제외됨. 설정에서 제외 목록을 확인하세요.");
+            return;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var idle = IdleTime();
+        string? trigger = null;
+        if (window.Handle != _lastWindow)
+        {
+            _lastWindow = window.Handle;
+            _wasIdle = false;
+            trigger = "창 전환";
+        }
+        else if (now >= _clickDue && _clickWindow == window.Handle)
+        {
+            _clickDue = DateTimeOffset.MaxValue;
+            trigger = "클릭 후 변화";
+        }
+        else if (idle >= TimeSpan.FromSeconds(4) && !_wasIdle)
+        {
+            _wasIdle = true;
+            trigger = "입력 정지";
+        }
+        else if (idle < TimeSpan.FromSeconds(4)) _wasIdle = false;
+        if (trigger is null && idle >= TimeSpan.FromSeconds(30) && now - _lastCaptureAt >= TimeSpan.FromSeconds(30))
+            trigger = "유휴 확인";
+        if (trigger is null) return;
+        var task = CaptureAsync(window, trigger);
+        _captureTask = task;
+        try { await task; }
+        finally { if (ReferenceEquals(_captureTask, task)) _captureTask = null; }
+    }
+
+    private IntPtr OnMouseHook(int code, IntPtr message, IntPtr data)
+    {
+        if (code >= 0 && (message == (IntPtr)0x0202 || message == (IntPtr)0x0205))
+        {
+            if (_recordingActive)
+            {
+                _clickWindow = ForegroundWindow.Handle;
+                _clickDue = DateTimeOffset.UtcNow.AddMilliseconds(750);
+            }
+        }
+        return CallNextHookEx(_mouseHook, code, message, data);
+    }
+
+    private static TimeSpan IdleTime()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
+        var elapsed = unchecked((uint)Environment.TickCount - info.Time);
+        return TimeSpan.FromMilliseconds(elapsed);
+    }
+
+    private async Task CaptureAsync(WindowInfo window, string trigger)
+    {
+        if (_sessionId is null || _capturing) return;
+        var session = _sessionId;
+        var epoch = _recordingEpoch;
+        _capturing = true;
+        try
+        {
+            var settings = _store.Settings;
+            var used = await Task.Run(() =>
+            {
+                var size = _store.UsedBytes();
+                if (size >= settings.CleanupStartBytes)
+                {
+                    _store.CleanupExpired(settings.CleanupStartBytes);
+                    size = _store.UsedBytes();
+                }
+                return size;
+            });
+            if (epoch != _recordingEpoch) return;
+            if (used >= settings.HardCapBytes)
+            {
+                PauseForFailure("최대 용량에 도달했습니다. 설정을 늘리거나 자료를 직접 정리하세요.", "quota_reached");
+                return;
+            }
+            var png = await Task.Run(() => _capturer.CapturePngAsync(window.Handle, CancellationToken.None));
+            var latest = _store.Settings;
+            if (epoch != _recordingEpoch || !latest.RecordingEnabled || latest.Paused
+                || (latest.ExcludedProcesses ?? []).Contains(window.ProcessName, StringComparer.OrdinalIgnoreCase)
+                || (latest.ExcludedWindowTitles ?? []).Contains(window.Title, StringComparer.OrdinalIgnoreCase)) return;
+            var identity = await Task.Run(() => WgcCapture.PixelIdentity(png));
+            if (epoch != _recordingEpoch) return;
+            if (trigger == "클릭 후 변화" && _lastPixels.TryGetValue(window.Handle, out var previous) && previous == identity.PixelHash)
+                return;
+            var saved = await Task.Run(() =>
+            {
+                if (_store.UsedBytes() + png.Length >= settings.HardCapBytes)
+                {
+                    _store.CleanupExpired(settings.CleanupStartBytes);
+                    if (_store.UsedBytes() + png.Length >= settings.HardCapBytes) return false;
+                }
+                _store.SaveCapture(session, window, trigger, png, identity);
+                return true;
+            });
+            if (!saved)
+            {
+                if (epoch != _recordingEpoch) return;
+                PauseForFailure("새 장면을 저장할 용량이 부족합니다.", "quota_reached");
+                return;
+            }
+            _lastPixels[window.Handle] = identity.PixelHash;
+            _lastCaptureAt = DateTimeOffset.UtcNow;
+            SetStatus("기록 중 · 마지막 장면 " + DateTime.Now.ToString("HH:mm:ss") + " · " + trigger);
+            if (IsActive) RefreshAll();
+            else _captureViewDirty = true;
+        }
+        catch (Exception ex) when (ex is COMException or TimeoutException or InvalidOperationException or NotSupportedException)
+        {
+            PauseForFailure("이 창을 캡처할 수 없습니다: " + ex.Message, "capture_failed");
+        }
+        catch (Exception ex) when (ex is IOException or SqliteException)
+        {
+            PauseForFailure("저장에 실패해 기록을 멈췄습니다: " + ex.Message, "storage_failed");
+        }
+        catch (Exception ex)
+        {
+            PauseForFailure("기록에 실패해 촬영을 멈췄습니다: " + ex.Message, "capture_failed");
+        }
+        finally { _capturing = false; }
+    }
+
+    private void PauseForFailure(string message, string reason)
+    {
+        _timer.Stop();
+        _store.Settings = _store.Settings with { Paused = true };
+        _store.RecordGap(_sessionId, reason);
+        SetStatus(message);
+        RefreshAll();
+    }
+
+    private void SetStatus(string message) => StatusText.Text = message;
+
+    private void RefreshStatus()
+    {
+        var settings = _store.Settings;
+        _recordingActive = settings.RecordingEnabled && !settings.Paused;
+        if (_recordingActive && _mouseHook == IntPtr.Zero)
+        {
+            _mouseHook = SetWindowsHookEx(14, _mouseHookCallback, IntPtr.Zero, 0);
+            if (_mouseHook == IntPtr.Zero) SetStatus("기록은 켜져 있지만 마우스 클릭 감지를 시작하지 못했습니다.");
+        }
+        else if (!_recordingActive && _mouseHook != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_mouseHook);
+            _mouseHook = IntPtr.Zero;
+        }
+        SideStatus.Text = !settings.RecordingEnabled ? "꺼짐" : settings.Paused ? "일시정지" : "기록 중";
+        HeroStatus.Text = !settings.RecordingEnabled ? "● 기록 꺼짐" : settings.Paused ? "● 일시정지" : "● 기록 중";
+        HeroStatus.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(!settings.RecordingEnabled ? "#687289" : settings.Paused ? "#B87324" : "#19846B"));
+        StartButton.IsEnabled = !_stopping && (!settings.RecordingEnabled || settings.Paused);
+        PauseButton.IsEnabled = !_stopping && settings.RecordingEnabled;
+        PauseButton.Content = settings.Paused ? "재개" : "일시정지";
+        StopButton.IsEnabled = !_stopping && settings.RecordingEnabled;
+        if (!settings.RecordingEnabled) SetStatus("기록이 꺼져 있습니다. 기록 시작을 누르면 활성 창만 촬영합니다.");
+        else if (settings.Paused && !StatusText.Text.Contains("실패") && !StatusText.Text.Contains("용량")
+                 && !StatusText.Text.Contains("캡처할 수")) SetStatus("일시정지 중입니다.");
+    }
+
+    private void RefreshAll()
+    {
+        _captureViewDirty = false;
+        var currentId = (TimelineList.SelectedItem as CaptureRow)?.Id;
+        var currentBundleId = (BundleList.SelectedItem as CaptureRow)?.Id;
+        _refreshing = true;
+        var sessions = _store.ListSessions();
+        _selectedSessionId ??= _sessionId ?? sessions.FirstOrDefault()?.Id;
+        SessionList.ItemsSource = sessions;
+        var selectedSession = sessions.FirstOrDefault(s => s.Id == _selectedSessionId);
+        SessionList.SelectedItem = SessionGalleryPanel.Visibility == Visibility.Visible ? selectedSession : null;
+        SessionHeading.Text = selectedSession?.DisplayTitle ?? "기록 세션";
+        SessionTimeText.Text = selectedSession?.TimeRange ?? "";
+        SessionTitleEdit.Text = selectedSession?.DisplayTitle ?? "";
+        DeleteSessionButton.IsEnabled = selectedSession is not null && selectedSession.Id != _sessionId;
+        _rows = _selectedSessionId is string sid ? _store.ListCapturesForSession(sid) : [];
+        var visible = _rows;
+        TimelineList.ItemsSource = visible;
+        CountText.Text = $"{visible.Count}건 · 선택한 기록 세션";
+        HeroCount.Text = visible.Count + "장";
+        HeroSessions.Text = sessions.Count + "개";
+        var gap = _store.LatestGap();
+        GapText.Text = gap is null ? "" : "최근 기록 공백: " + DateTimeOffset.Parse(gap.At).LocalDateTime.ToString("g") + " · " + gap.Reason;
+        if (currentId is not null) TimelineList.SelectedItem = visible.FirstOrDefault(row => row.Id == currentId);
+        var projects = _store.ListProjects();
+        var projectCards = _store.ListProjectCards();
+        _selectedProjectId ??= projects.FirstOrDefault()?.Id;
+        ProjectList.ItemsSource = projectCards;
+        ProjectList.SelectedItem = null;
+        ProjectHeading.Text = projects.FirstOrDefault(p => p.Id == _selectedProjectId)?.Name ?? "프로젝트";
+        _contents = _store.ListContents();
+        var projectContents = _contents.Where(c => c.ProjectId == _selectedProjectId).ToList();
+        var projectScenes = _selectedProjectId is long currentProject ? _store.ListProjectCaptures(currentProject) : [];
+        ProjectOnlyList.ItemsSource = projectScenes;
+        ProjectOnlyCount.Text = $"프로젝트에 보관된 장면들 · {projectScenes.Count}";
+        if (_selectedContentId is null || projectContents.All(c => c.Id != _selectedContentId))
+            _selectedContentId = projectContents.FirstOrDefault()?.Id;
+        ContentList.ItemsSource = projectContents;
+        var selectedContent = projectContents.FirstOrDefault(c => c.Id == _selectedContentId);
+        ContentList.SelectedItem = _contentDetailOpen ? selectedContent : null;
+        ContentDetailHeading.Text = selectedContent?.Title ?? "콘텐츠";
+        var editable = selectedContent is not null && selectedContent.PublicationId is null;
+        ContentCaptionText.IsReadOnly = !editable;
+        MoveUpButton.IsEnabled = editable;
+        MoveDownButton.IsEnabled = editable;
+        RemoveButton.IsEnabled = editable;
+        PublishButton.IsEnabled = editable;
+        _selectedRows = _selectedContentId is long id ? _store.ListContentCaptures(id) : [];
+        BundleList.ItemsSource = _selectedRows;
+        if (currentBundleId is not null)
+            BundleList.SelectedItem = _selectedRows.FirstOrDefault(row => row.Id == currentBundleId);
+        ContentCaptionText.Text = (BundleList.SelectedItem as CaptureRow)?.Caption ?? "";
+        ContentContextText.Text = _selectedContentId is null ? "프로젝트와 콘텐츠를 선택하세요." :
+            $"{projects.FirstOrDefault(p => p.Id == _selectedProjectId)?.Name} / {projectContents.FirstOrDefault(c => c.Id == _selectedContentId)?.Title} · {_selectedRows.Count}장";
+        _publications = _store.ListPublications();
+        FilterPublications();
+        var settings = _store.Settings;
+        StorageText.Text = $"자료 사용량: {_store.UsedBytes() / (double)(1L << 30):0.00} GB  ·  삭제 시작 {settings.CleanupStartBytes / (double)(1L << 30):0.##} GB  ·  최대 {settings.HardCapBytes / (double)(1L << 30):0.##} GB";
+        HeroStorage.Text = $"{_store.UsedBytes() / (double)(1L << 30):0.00} GB";
+        RefreshDetailRelations();
+        _refreshing = false;
+        RefreshStatus();
+    }
+
+    private void SessionSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || SessionList.SelectedItem is not SessionRow row) return;
+        _selectedSessionId = row.Id;
+        RefreshAll();
+        SessionCardsPanel.Visibility = Visibility.Collapsed;
+        SessionGalleryPanel.Visibility = Visibility.Visible;
+        TimelineIntroPanel.Visibility = Visibility.Collapsed;
+        TimelineHeroPanel.Visibility = Visibility.Collapsed;
+        TimelineStatsPanel.Visibility = Visibility.Collapsed;
+        AnimateEntrance(SessionGalleryPanel);
+    }
+
+    private void SessionBackClicked(object sender, RoutedEventArgs e)
+    {
+        CloseDetail();
+        SessionList.SelectedItem = null;
+        SessionGalleryPanel.Visibility = Visibility.Collapsed;
+        SessionCardsPanel.Visibility = Visibility.Visible;
+        TimelineIntroPanel.Visibility = Visibility.Visible;
+        TimelineHeroPanel.Visibility = Visibility.Visible;
+        TimelineStatsPanel.Visibility = Visibility.Visible;
+        AnimateEntrance(SessionCardsPanel);
+    }
+
+    private void SaveSessionTitleClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedSessionId is null) return;
+        try { _store.SetSessionTitle(_selectedSessionId, SessionTitleEdit.Text); RefreshAll(); }
+        catch (ArgumentException ex) { MessageBox.Show(this, ex.Message); }
+    }
+
+    private void AssignSessionProjectsClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedSessionId is not null) OfferSessionProjectAssignment(_selectedSessionId);
+    }
+
+    private void DeleteSessionClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedSessionId is not string sessionId || sessionId == _sessionId) return;
+        if (_capturing)
+        {
+            MessageBox.Show(this, "현재 장면 저장이 끝난 뒤 다시 시도해 주세요.");
+            return;
+        }
+        var session = _store.ListSessions().FirstOrDefault(s => s.Id == sessionId);
+        if (session is null) return;
+        var message = $"'{session.DisplayTitle}' 세션과 장면 {session.CaptureCount}장을 삭제할까요?\n\n" +
+            "이 장면들의 프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 발행 기록의 제목과 링크는 남습니다.";
+        if (MessageBox.Show(this, message, "세션 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            var removed = _store.DeleteSession(sessionId);
+            _selectedSessionId = null;
+            SessionBackClicked(sender, e);
+            RefreshAll();
+            SetStatus($"세션과 장면 {removed}장을 삭제했습니다.");
+        }
+        catch (Exception ex) when (ex is IOException or SqliteException)
+        {
+            MessageBox.Show(this, "세션 삭제에 실패했습니다: " + ex.Message);
+        }
+    }
+
+    private void ProjectSceneSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || _selectedProjectId is not long projectId ||
+            ProjectOnlyList.SelectedItem is not ProjectCaptureRow capture) return;
+        var relations = _store.ListContentRelations(projectId, capture.Id);
+        var selected = RelationshipDialogs.ChooseContents(this, capture, relations);
+        if (selected is not null)
+        {
+            try
+            {
+                foreach (var content in relations.Where(c => c.CanEdit))
+                {
+                    if (selected.Contains(content.Id) && !content.ContainsCapture)
+                        _store.AddCaptureToContent(content.Id, capture.Id);
+                    else if (!selected.Contains(content.Id) && content.ContainsCapture)
+                        _store.RemoveCaptureFromContent(content.Id, capture.Id);
+                }
+                RefreshAll();
+            }
+            catch (InvalidOperationException ex) { MessageBox.Show(this, ex.Message); RefreshAll(); }
+        }
+        ProjectOnlyList.SelectedItem = null;
+    }
+
+    private void ProjectSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || ProjectList.SelectedItem is not ProjectCardRow row) return;
+        _selectedProjectId = row.Id;
+        _selectedContentId = null;
+        _contentDetailOpen = false;
+        ProjectLandingPanel.Visibility = Visibility.Collapsed;
+        ContentWorkspacePanel.Visibility = Visibility.Visible;
+        ApplyContentView();
+        RefreshAll();
+        UpdateNavigation();
+        AnimateEntrance(ContentWorkspacePanel);
+    }
+
+    private void ContentBackClicked(object sender, RoutedEventArgs e)
+    {
+        _contentDetailOpen = false;
+        ContentWorkspacePanel.Visibility = Visibility.Collapsed;
+        ProjectLandingPanel.Visibility = Visibility.Visible;
+        ApplyContentView();
+        UpdateNavigation();
+        AnimateEntrance(ProjectLandingPanel);
+    }
+
+    private void ContentDetailBackClicked(object sender, RoutedEventArgs e)
+    {
+        _contentDetailOpen = false;
+        ApplyContentView();
+        RefreshAll();
+        UpdateNavigation();
+        AnimateEntrance(ContentWorkspacePanel);
+    }
+
+    private void ApplyContentView()
+    {
+        ProjectOverviewPanel.Visibility = _contentDetailOpen ? Visibility.Collapsed : Visibility.Visible;
+        ContentDetailHeader.Visibility = _contentDetailOpen ? Visibility.Visible : Visibility.Collapsed;
+        BundleList.Visibility = _contentDetailOpen ? Visibility.Visible : Visibility.Collapsed;
+        ContentEditorSurface.Visibility = _contentDetailOpen ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceMainColumn.Width = _contentDetailOpen ? new GridLength(3, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+        WorkspaceEditorColumn.Width = _contentDetailOpen ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+        WorkspaceMainSurface.Margin = _contentDetailOpen ? new Thickness(0, 0, 12, 0) : new Thickness(0);
+    }
+
+    private void PagesSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source != Pages || TimelineNav is null || ProjectLandingPanel is null) return;
+        if (Pages.SelectedIndex != 0) CloseDetail();
+        if (Pages.SelectedIndex == 1)
+        {
+            _contentDetailOpen = false;
+            ContentWorkspacePanel.Visibility = Visibility.Collapsed;
+            ProjectLandingPanel.Visibility = Visibility.Visible;
+            ApplyContentView();
+        }
+        UpdateNavigation();
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        Pages.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = easing });
+        Pages.RenderTransform = new TranslateTransform();
+        ((TranslateTransform)Pages.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = easing });
+    }
+
+    private void NavigateClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string index } && int.TryParse(index, out var page)) Pages.SelectedIndex = page;
+    }
+
+    private static void AnimateEntrance(FrameworkElement panel)
+    {
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        panel.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = easing });
+        panel.RenderTransform = new TranslateTransform();
+        ((TranslateTransform)panel.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = easing });
+    }
+
+    private void UpdateNavigation()
+    {
+        var nav = new[] { TimelineNav, BundleNav, PublishedNav, SettingsNav };
+        var labels = new[] { "타임라인", "콘텐츠 묶음", "발행 기록", "설정" };
+        for (var i = 0; i < nav.Length; i++)
+        {
+            var active = i == Pages.SelectedIndex;
+            nav[i].Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(active ? "#2B3452" : "#151B2B"));
+            nav[i].Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(active ? "#FFFFFF" : "#AEB8CC"));
+        }
+        var path = "DevMemoir / " + labels[Math.Clamp(Pages.SelectedIndex, 0, labels.Length - 1)];
+        if (Pages.SelectedIndex == 1 && ContentWorkspacePanel.Visibility == Visibility.Visible)
+        {
+            path += " / " + ProjectHeading.Text;
+            if (_contentDetailOpen) path += " / " + ContentDetailHeading.Text;
+        }
+        HeaderPath.Text = path;
+    }
+
+    private void ContentSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || ContentList.SelectedItem is not ContentRow row) return;
+        _selectedContentId = row.Id;
+        _contentDetailOpen = true;
+        ApplyContentView();
+        RefreshAll();
+        UpdateNavigation();
+        AnimateEntrance(ContentWorkspacePanel);
+    }
+
+    private void CreateProjectClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _selectedProjectId = _store.AddProject(NewProjectName.Text);
+            _selectedContentId = null;
+            _contentDetailOpen = false;
+            NewProjectName.Clear();
+            ProjectLandingPanel.Visibility = Visibility.Collapsed;
+            ContentWorkspacePanel.Visibility = Visibility.Visible;
+            ApplyContentView();
+            RefreshAll();
+            UpdateNavigation();
+            AnimateEntrance(ContentWorkspacePanel);
+        }
+        catch (ArgumentException ex) { MessageBox.Show(ex.Message); }
+    }
+
+    private void CreateContentClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedProjectId is not long projectId) { MessageBox.Show("프로젝트를 먼저 선택해 주세요."); return; }
+        try
+        {
+            _selectedContentId = _store.AddContent(projectId, NewContentTitle.Text);
+            NewContentTitle.Clear();
+            _contentDetailOpen = true;
+            ApplyContentView();
+            RefreshAll();
+            UpdateNavigation();
+            AnimateEntrance(ContentWorkspacePanel);
+        }
+        catch (ArgumentException ex) { MessageBox.Show(ex.Message); }
+    }
+
+    private void TimelineSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var row = TimelineList.SelectedItem as CaptureRow;
+        if (!_refreshing && row?.Id != _detailCaptureId) _detailProjectId = null;
+        _detailCaptureId = row?.Id;
+        DetailTitle.Text = row?.WindowTitle ?? "장면을 선택하세요.";
+        DetailMeta.Text = row is null ? "" : $"{row.AppName} · {row.Trigger} · {DateTimeOffset.Parse(row.CapturedAt).LocalDateTime:g}";
+        CaptionText.Text = row?.Caption ?? "";
+        DetailImage.Source = row is null ? null : LoadImage(row.PayloadPath);
+        if (!_refreshing)
+        {
+            if (row is null) HideDetail();
+            else ShowDetail();
+        }
+        if (!_refreshing) RefreshDetailRelations();
+    }
+
+    private void ShowDetail()
+    {
+        if (DetailSidebar.Visibility == Visibility.Visible) return;
+        DetailScrim.Visibility = Visibility.Visible;
+        DetailSidebar.Visibility = Visibility.Visible;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        DetailScrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        DetailSidebar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(210)));
+        DetailSidebar.RenderTransform = new TranslateTransform();
+        ((TranslateTransform)DetailSidebar.RenderTransform).BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(35, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+    }
+
+    private void HideDetail()
+    {
+        DetailScrim.Visibility = Visibility.Collapsed;
+        DetailSidebar.Visibility = Visibility.Collapsed;
+    }
+
+    private void CloseDetail()
+    {
+        HideDetail();
+        TimelineList.SelectedItem = null;
+    }
+
+    private void CloseDetailClicked(object sender, RoutedEventArgs e) => CloseDetail();
+    private void CloseDetailScrim(object sender, MouseButtonEventArgs e) => CloseDetail();
+
+    private void RefreshDetailRelations()
+    {
+        var captureId = (TimelineList.SelectedItem as CaptureRow)?.Id;
+        if (captureId is null)
+        {
+            DetailProjectList.ItemsSource = null;
+            DetailContentList.ItemsSource = null;
+            DetailContentPanel.Visibility = Visibility.Collapsed;
+            DetailProjectPanel.Visibility = Visibility.Visible;
+            return;
+        }
+        var oldRefreshing = _refreshing;
+        _refreshing = true;
+        var projects = _store.ListProjectRelations(captureId.Value);
+        DetailProjectList.ItemsSource = projects;
+        if (_detailProjectId is long projectId && projects.FirstOrDefault(p => p.Id == projectId) is ProjectRelationRow relation)
+        {
+            DetailProjectPanel.Visibility = Visibility.Collapsed;
+            DetailContentPanel.Visibility = Visibility.Visible;
+            DetailRelationProjectName.Text = relation.Name;
+            DetailRelationState.Text = relation.State;
+            DetailProjectStoreButton.Content = relation.Direct ? "프로젝트 보관 해제" : "프로젝트에만 보관";
+            DetailContentList.ItemsSource = _store.ListContentRelations(projectId, captureId.Value);
+        }
+        else
+        {
+            _detailProjectId = null;
+            DetailProjectPanel.Visibility = Visibility.Visible;
+            DetailContentPanel.Visibility = Visibility.Collapsed;
+        }
+        _refreshing = oldRefreshing;
+    }
+
+    private void DetailProjectSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || DetailProjectList.SelectedItem is not ProjectRelationRow row) return;
+        _detailProjectId = row.Id;
+        RefreshDetailRelations();
+    }
+
+    private void DetailRelationBackClicked(object sender, RoutedEventArgs e)
+    {
+        _detailProjectId = null;
+        RefreshDetailRelations();
+    }
+
+    private void CreateDetailProjectClicked(object sender, RoutedEventArgs e)
+    {
+        if (TimelineList.SelectedItem is not CaptureRow) return;
+        try
+        {
+            _detailProjectId = _store.AddProject(DetailNewProjectName.Text);
+            DetailNewProjectName.Clear();
+            RefreshAll();
+        }
+        catch (ArgumentException ex) { MessageBox.Show(ex.Message); }
+    }
+
+    private void ToggleProjectCaptureClicked(object sender, RoutedEventArgs e)
+    {
+        if (_detailProjectId is not long projectId || TimelineList.SelectedItem is not CaptureRow capture) return;
+        var relation = _store.ListProjectRelations(capture.Id).FirstOrDefault(p => p.Id == projectId);
+        if (relation is null) return;
+        _store.SetProjectCapture(projectId, capture.Id, !relation.Direct);
+        RefreshAll();
+    }
+
+    private void ToggleContentCaptureClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ContentRelationRow content }
+            || TimelineList.SelectedItem is not CaptureRow capture || content.Published) return;
+        if (content.ContainsCapture) _store.RemoveCaptureFromContent(content.Id, capture.Id);
+        else _store.AddCaptureToContent(content.Id, capture.Id);
+        RefreshAll();
+    }
+
+    private void BundleSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing) return;
+        ContentCaptionText.Text = (BundleList.SelectedItem as CaptureRow)?.Caption ?? "";
+    }
+
+    private static BitmapImage? LoadImage(string? path)
+    {
+        if (path is null || !File.Exists(path)) return null;
+        using var file = File.OpenRead(path);
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.StreamSource = file;
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private CaptureRow? ActiveCapture() => Pages.SelectedIndex == 1
+        ? BundleList.SelectedItem as CaptureRow : TimelineList.SelectedItem as CaptureRow;
+
+    private void CaptionChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_refreshing || _loading) return;
+        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        _store.SetCaption(row.Id, CaptionText.Text);
+    }
+
+    private void SelectCaptureClicked(object sender, RoutedEventArgs e)
+    {
+        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (_selectedContentId is null)
+        {
+            _selectedProjectId = _store.AddProject("미분류");
+            _selectedContentId = _store.AddContent(_selectedProjectId.Value, "첫 콘텐츠");
+        }
+        try { _store.AddCaptureToContent(_selectedContentId.Value, row.Id); }
+        catch (InvalidOperationException ex) { MessageBox.Show(ex.Message); return; }
+        RefreshAll();
+        SetStatus("선택한 콘텐츠에 장면을 추가했습니다.");
+    }
+
+    private void ContentCaptionChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_refreshing || _loading) return;
+        if (_selectedContentId is not long contentId || BundleList.SelectedItem is not CaptureRow row) return;
+        _store.SetContentCaption(contentId, row.Id, ContentCaptionText.Text);
+    }
+
+    private void CopyImageClicked(object sender, RoutedEventArgs e)
+    {
+        var row = ActiveCapture();
+        var bitmap = LoadImage(row?.PayloadPath);
+        if (bitmap is null) { MessageBox.Show("복사할 이미지가 없습니다."); return; }
+        Clipboard.SetImage(bitmap);
+        SetStatus("이미지를 복사했습니다. 게시물 편집기에서 Ctrl+V를 누르세요.");
+    }
+
+    private void CopyCaptionClicked(object sender, RoutedEventArgs e)
+    {
+        var row = ActiveCapture();
+        if (row is null) return;
+        var caption = Pages.SelectedIndex == 0 ? CaptionText.Text : ContentCaptionText.Text;
+        if (string.IsNullOrWhiteSpace(caption)) { MessageBox.Show("캡션을 먼저 입력해 주세요."); return; }
+        Clipboard.SetText(caption);
+        SetStatus("캡션을 복사했습니다.");
+    }
+
+    private void ExcludeAppClicked(object sender, RoutedEventArgs e)
+    {
+        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        var settings = _store.Settings;
+        _store.Settings = settings with { ExcludedProcesses = (settings.ExcludedProcesses ?? []).Append(row.AppName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
+        ExcludedAppsText.Text = string.Join(", ", _store.Settings.ExcludedProcesses);
+        SetStatus(row.AppName + " 앱을 이후 촬영에서 제외했습니다.");
+    }
+
+    private void ExcludeWindowClicked(object sender, RoutedEventArgs e)
+    {
+        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        var settings = _store.Settings;
+        _store.Settings = settings with { ExcludedWindowTitles = (settings.ExcludedWindowTitles ?? []).Append(row.WindowTitle).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
+        ExcludedWindowsText.Text = string.Join(Environment.NewLine, _store.Settings.ExcludedWindowTitles);
+        SetStatus("이 창 제목을 이후 촬영에서 제외했습니다.");
+    }
+
+    private void DeleteCaptureClicked(object sender, RoutedEventArgs e)
+    {
+        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (MessageBox.Show("이 장면을 삭제할까요? 발행 기록의 링크와 제목은 유지됩니다. 이미 내보낸 사본은 별도로 남습니다.", "삭제 확인",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        _store.DeleteCapture(row.Id);
+        RefreshAll();
+    }
+
+    private void MoveUpClicked(object sender, RoutedEventArgs e) => MoveSelected(-1);
+    private void MoveDownClicked(object sender, RoutedEventArgs e) => MoveSelected(1);
+    private void MoveSelected(int direction)
+    {
+        if (BundleList.SelectedItem is not CaptureRow row) return;
+        if (_selectedContentId is not long contentId) return;
+        var ids = _selectedRows.Select(x => x.Id).ToList();
+        var i = ids.IndexOf(row.Id);
+        var j = i + direction;
+        if (j < 0 || j >= ids.Count) return;
+        (ids[i], ids[j]) = (ids[j], ids[i]);
+        _store.ReorderContent(contentId, ids);
+        RefreshAll();
+        BundleList.SelectedItem = (BundleList.ItemsSource as List<CaptureRow>)?.FirstOrDefault(x => x.Id == row.Id);
+    }
+
+    private void RemoveSelectedClicked(object sender, RoutedEventArgs e)
+    {
+        if (BundleList.SelectedItem is not CaptureRow row) return;
+        if (_selectedContentId is not long contentId) return;
+        _store.RemoveCaptureFromContent(contentId, row.Id);
+        RefreshAll();
+    }
+
+    private void ExportClicked(object sender, RoutedEventArgs e)
+    {
+        var selected = _selectedContentId is long contentId ? _store.ListContentCaptures(contentId) : [];
+        if (selected.Count == 0) { MessageBox.Show("묶음에 장면을 먼저 추가해 주세요."); return; }
+        var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DevMemoir Exports");
+        try
+        {
+            var target = ContentExporter.Export(selected, parent,
+                _store.ListProjects().FirstOrDefault(p => p.Id == _selectedProjectId)?.Name,
+                (ContentList.SelectedItem as ContentRow)?.Title);
+            MessageBox.Show("자료를 내보냈습니다:\n" + target);
+        }
+        catch (Exception ex) { MessageBox.Show("내보내기에 실패했습니다: " + ex.Message); }
+    }
+
+    private void PublishClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedContentId is not long contentId || _selectedRows.Count == 0 || PublicationDate.SelectedDate is null)
+        {
+            MessageBox.Show("장면이 있는 콘텐츠와 발행일을 선택해 주세요.");
+            return;
+        }
+        try { _store.PublishContent(contentId, PublicationUrl.Text, PublicationKeywords.Text,
+            DateOnly.FromDateTime(PublicationDate.SelectedDate.Value)); }
+        catch (InvalidOperationException ex) { MessageBox.Show(ex.Message); return; }
+        PublicationUrl.Clear(); PublicationKeywords.Clear();
+        RefreshAll();
+        Pages.SelectedIndex = 2;
+        SetStatus("발행 기록을 등록했습니다. 원본은 발행 후 1개월부터 용량 정책의 삭제 후보가 됩니다.");
+    }
+
+    private void PublicationSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading || _publications is null) return;
+        FilterPublications();
+    }
+
+    private void FilterPublications()
+    {
+        var query = PublicationSearch?.Text ?? "";
+        PublicationList.ItemsSource = _publications.Where(p =>
+            (p.Title + " " + p.Url + " " + p.Keywords).Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void CopyPublicationLinkClicked(object sender, RoutedEventArgs e)
+    {
+        if (PublicationList.SelectedItem is not PublicationRow row || string.IsNullOrWhiteSpace(row.Url))
+        {
+            MessageBox.Show("링크가 있는 발행 기록을 선택해 주세요.");
+            return;
+        }
+        Clipboard.SetText(row.Url);
+        SetStatus("발행 링크를 복사했습니다.");
+    }
+
+    private void SaveSettingsClicked(object sender, RoutedEventArgs e)
+    {
+        if (!double.TryParse(CleanupStartText.Text, out var start) || !double.TryParse(HardCapText.Text, out var cap)
+            || start <= 0 || cap <= start || cap > 100_000)
+        {
+            MessageBox.Show("0 < 삭제 시작 용량 < 최대 자료 용량으로 입력해 주세요.");
+            return;
+        }
+        var old = _store.Settings;
+        _store.Settings = old with
+        {
+            CleanupStartBytes = checked((long)(start * (1L << 30))),
+            HardCapBytes = checked((long)(cap * (1L << 30))),
+            ExcludedProcesses = ExcludedAppsText.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            ExcludedWindowTitles = ExcludedWindowsText.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        };
+        _store.CleanupExpired(_store.Settings.CleanupStartBytes);
+        RefreshAll();
+        if (_store.UsedBytes() >= _store.Settings.HardCapBytes)
+        {
+            PauseForFailure("최대 용량에 도달했습니다. 상한을 늘리거나 자료를 직접 정리하세요.", "quota_reached");
+            return;
+        }
+        SetStatus("설정을 저장했습니다.");
+    }
+
+    private void CleanupClicked(object sender, RoutedEventArgs e)
+    {
+        var count = _store.CleanupExpired(_store.Settings.CleanupStartBytes);
+        RefreshAll();
+        SetStatus(count + "개 만료 원본을 정리했습니다. 미발행 원본은 유지했습니다.");
+    }
+}

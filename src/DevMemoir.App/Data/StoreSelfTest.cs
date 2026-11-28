@@ -1,0 +1,188 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using DevMemoir.App.Capture;
+using Microsoft.Data.Sqlite;
+
+namespace DevMemoir.App.Data;
+
+internal static class StoreSelfTest
+{
+    private static void Require(bool condition, string reason)
+    {
+        if (!condition) throw new InvalidOperationException(reason);
+    }
+
+    private static byte[] Png(byte color)
+    {
+        var pixels = Enumerable.Repeat(color, 64 * 64 * 4).ToArray();
+        var bitmap = BitmapSource.Create(64, 64, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    public static void Run()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "DevMemoirStoreTest-" + Guid.NewGuid().ToString("N"));
+        var resultPath = Path.Combine(Path.GetTempPath(), "devmemoir-store-check.json");
+        try
+        {
+            var store = new AppStore(root);
+            Require(!store.Settings.ConsentGranted && !store.Settings.RecordingEnabled, "Recording and consent must default off");
+            store.Settings = store.Settings with { ConsentGranted = true, RecordingEnabled = true };
+            Require(new AppStore(root).Settings.ConsentGranted, "User consent choice must survive restart");
+            var session = store.StartSession();
+            store.RecordGap(session, "capture_failed");
+            Require(store.LatestGap()?.Reason == "capture_failed", "Capture gap must be visible after failure");
+            var window = new WindowInfo(IntPtr.Zero, "DevMemoirTest", "Synthetic window");
+            var png = Png(60);
+            var first = store.SaveCapture(session, window, "window", png);
+            var second = store.SaveCapture(session, window, "idle", png);
+            var third = store.SaveCapture(session, window, "idle", png);
+            Require(first.NewPayload && !second.NewPayload && !third.NewPayload, "Identical pixels must share one payload");
+            Require(store.ListCaptures().Count == 3, "Each occurrence must be retained");
+            Require(Directory.EnumerateFiles(Path.Combine(root, "payloads"), "*.png", SearchOption.AllDirectories).Count() == 1,
+                "Only one PNG payload should exist");
+            store = new AppStore(root);
+            Require(store.ListCaptures().Count == 3 && store.ListCaptures().All(row => row.PayloadPath is not null),
+                "Occurrences and shared image must survive restart");
+            store.AddPublication("Published two", "https://example.com/two", "test two",
+                DateOnly.FromDateTime(DateTime.Today.AddDays(-40)), [first.Id, second.Id]);
+            Require(store.CleanupExpired(1) == 0, "Unpublished reference must protect shared payload");
+            store.AddPublication("Published third", "https://example.com/third", "test third",
+                DateOnly.FromDateTime(DateTime.Today.AddDays(-40)), [third.Id]);
+            Require(store.CleanupExpired(1) == 1, "Expired fully published payload should be removed");
+            Require(store.ListCaptures().Count == 3 && store.ListCaptures().All(row => row.PayloadPath is null),
+                "Occurrence metadata must survive payload deletion");
+            Require(store.ListPublications().Count == 2, "Publication references must survive payload deletion");
+
+            var fourth = store.SaveCapture(session, window, "window", Png(150));
+            store.Select(fourth.Id, true);
+            store.SetCaption(fourth.Id, "Published caption test");
+            var exported = ContentExporter.Export(store.ListSelectedCaptures(), Path.Combine(root, "exports"));
+            Require(File.Exists(Path.Combine(exported, "images", "001.png")), "Selected image must be exported");
+            Require(File.ReadAllText(Path.Combine(exported, "manifest.json")).Contains("Published caption test"),
+                "Caption must be in export manifest");
+            var missing = store.ListCaptures().Single(row => row.Id == fourth.Id).PayloadPath!;
+            File.Delete(missing);
+            var orphan = Path.Combine(root, "payloads", "orphan.png");
+            File.WriteAllBytes(orphan, png);
+            File.WriteAllBytes(Path.Combine(root, "temp", "interrupted.part"), png);
+            store = new AppStore(root);
+            Require(store.ListCaptures().Single(row => row.Id == fourth.Id).PayloadPath is null,
+                "Missing payload must be marked unavailable");
+            Require(!File.Exists(orphan) && !File.Exists(Path.Combine(root, "temp", "interrupted.part")),
+                "Orphans and temp files must be recovered");
+            var migrated = store.ListContents().Single(c => c.Title == "이전 콘텐츠 묶음");
+            Require(store.ListContentCaptures(migrated.Id).Single().Caption == "Published caption test",
+                "Legacy selected bundle and caption must migrate to a content draft");
+            store = new AppStore(root);
+            Require(store.ListContents().Count(c => c.Title == "이전 콘텐츠 묶음") == 1,
+                "Legacy draft migration must not repeat on restart");
+            var work = store.SaveCapture(session, window, "window", Png(200));
+            var project = store.AddProject("DevMemoir");
+            var secondProject = store.AddProject("다른 프로젝트");
+            var article = store.AddContent(project, "기술 블로그");
+            var video = store.AddContent(secondProject, "영상 스토리보드");
+            store.AddCaptureToContent(article, work.Id);
+            store.AddCaptureToContent(video, work.Id);
+            Require(store.ListProjectRelations(work.Id).Count(p => p.ContentMatches == 1) == 2,
+                "A shared occurrence must show effective membership in both projects");
+            store.SetProjectCapture(project, work.Id, true);
+            Require(store.ListProjectRelations(work.Id).Single(p => p.Id == project).Direct,
+                "Project-only relation must persist independently of content membership");
+            store = new AppStore(root);
+            Require(store.ListProjectRelations(work.Id).Single(p => p.Id == project).Direct,
+                "Project relation must survive restart");
+            Require(store.ListProjectOnlyCaptures(project).Count == 0,
+                "A scene also in project content must not be shown as project-only");
+            store.SetProjectCapture(project, work.Id, false);
+            Require(store.ListProjectRelations(work.Id).Single(p => p.Id == project).ContentMatches == 1,
+                "Removing direct relation must retain content-derived project membership");
+            Require(store.ListContentRelations(project, work.Id).Single().ContainsCapture,
+                "Sidebar content relation must reflect selected occurrence");
+            Require(store.ListProjectCards().Single(p => p.Id == project).Recent.Single().ThumbnailPath is not null,
+                "Project card must show recent content and its cover image");
+            store.SetContentCaption(article, work.Id, "글 설명");
+            store.SetContentCaption(video, work.Id, "영상 설명");
+            Require(store.ListContentCaptures(article).Single().Caption == "글 설명"
+                && store.ListContentCaptures(video).Single().Caption == "영상 설명",
+                "One original must support independent captions in multiple contents");
+            store.PublishContent(article, "https://example.com/article", "article",
+                DateOnly.FromDateTime(DateTime.Today.AddDays(-40)));
+            Require(store.CleanupExpired(1) == 0, "Unpublished second content must protect shared original");
+            store.PublishContent(video, "https://example.com/video", "video",
+                DateOnly.FromDateTime(DateTime.Today.AddDays(-40)));
+            store.SetProjectCapture(project, work.Id, true);
+            Require(store.CleanupExpired(1) == 0, "Project-only storage must protect an otherwise published original");
+            store.SetProjectCapture(project, work.Id, false);
+            Require(store.CleanupExpired(1) == 1, "All published content may expire after threshold");
+            Require(store.ListContentCaptures(article).Single().PayloadPath is null
+                && store.ListContentCaptures(video).Single().PayloadPath is null,
+                "Both contents must keep the occurrence reference after original expiry");
+            var projectOnly = store.SaveCapture(session, window, "window", Png(210));
+            store.SetProjectCapture(project, projectOnly.Id, true);
+            Require(store.ListProjectOnlyCaptures(project).Single().Id == projectOnly.Id,
+                "Project-only scene must appear in the project gallery");
+            Require(store.ListProjectCaptures(project).Any(c => c.Id == work.Id && c.ContentTitles == "기술 블로그")
+                && store.ListProjectCaptures(project).Any(c => c.Id == projectOnly.Id && c.ContentTitles is null),
+                "Project gallery must include content-linked and directly stored scenes with relationship labels");
+            Require(store.CleanupExpired(1) == 0, "Project-only unpublished scene must survive cleanup");
+            store.EndInterruptedSessions();
+            Require(store.ListSessions().Single().EndedAt is not null, "Interrupted session must have an end time");
+            store.SetSessionTitle(session, "개발 검증 세션");
+            var batchProject = store.AddProject("세션 일괄 연결");
+            store.AssignSessionToProjects(session, [batchProject]);
+            store.AssignSessionToProjects(session, [batchProject]);
+            Require(store.ListSessions().Single().DisplayTitle == "개발 검증 세션"
+                && store.ListProjectCaptures(batchProject).Count == store.ListCapturesForSession(session).Count,
+                "Session title and idempotent bulk project assignment must persist");
+            store = new AppStore(root);
+            Require(store.ListSessions().Single().DisplayTitle == "개발 검증 세션"
+                && store.ListProjectCaptures(batchProject).Count == store.ListCapturesForSession(session).Count,
+                "Session assignment must survive restart");
+            var removableSession = store.StartSession();
+            var sharedInRemovable = store.SaveCapture(removableSession, window, "window", Png(210));
+            var uniqueInRemovable = store.SaveCapture(removableSession, window, "window", Png(215));
+            var uniquePath = store.ListCapturesForSession(removableSession).Single(c => c.Id == uniqueInRemovable.Id).PayloadPath!;
+            var sharedPath = store.ListCaptures().Single(c => c.Id == projectOnly.Id).PayloadPath!;
+            var removableContent = store.AddContent(project, "삭제 검증 초안");
+            store.AddCaptureToContent(removableContent, uniqueInRemovable.Id);
+            store.SetProjectCapture(project, sharedInRemovable.Id, true);
+            store.EndSession(removableSession);
+            var publicationsBeforeDelete = store.ListPublications().Count;
+            Require(store.DeleteSession(removableSession) == 2, "Session deletion must return the removed scene count");
+            Require(store.ListSessions().All(s => s.Id != removableSession), "Deleted session must disappear");
+            Require(store.ListContentCaptures(removableContent).Count == 0, "Content references must be removed");
+            Require(store.ListProjectCaptures(project).All(c => c.Id != sharedInRemovable.Id), "Project references must be removed");
+            Require(!File.Exists(uniquePath), "A unique scene image must be removed");
+            Require(File.Exists(sharedPath), "An image shared with another session must remain");
+            Require(store.ListPublications().Count == publicationsBeforeDelete, "Published titles and links must remain");
+            File.WriteAllText(resultPath, JsonSerializer.Serialize(new
+            {
+                success = true, duplicateOccurrences = 3, sharedPayloads = 1,
+                protectedUnpublished = true, expiredPayloadRemoved = true,
+                publicationReferences = store.ListPublications().Count, recoveredMissingAndOrphans = true,
+                exportedImageAndCaption = true, captureGapRecorded = true,
+                legacyBundleMigrated = true, crossContentReferenceAndCaptions = true,
+                draftContentProtectedOriginal = true, projectRelations = true,
+                projectOnlyGallery = true, sessionProjectAssignment = true, projectSceneRelations = true,
+                sessionDeletionKeepsSharedPayload = true
+            }));
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(resultPath, JsonSerializer.Serialize(new { success = false, error = ex.ToString() }));
+            throw;
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+}

@@ -1,0 +1,28 @@
+# Build and IDE output
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Real capture data, settings, diagnostics, and exports
+/data/
+/captures/
+/exports/
+/out/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+*.dmp
+*.tmp
+*.part
+
+# Local credentials
+.env
+.env.*
+!*example.env
