@@ -20,7 +20,7 @@
 | [Screenpipe 공개 기능 대조 기준](research/screenpipe-baseline-2026-11-28.md) | 공개 릴리스·라이선스·기능군 기준 | 초안 | 기준 릴리스·라이선스 변경 |
 | [인터랙티브 MVP 시제품](../prototype/devmemoir-mvp.html) | 모의 데이터로 M1 흐름·권한·보관 정책 확인 | 시제품 | UI 및 정책 결정 변경 |
 | [시제품 검증 안내](../prototype/README.md) | 시제품 조작 순서와 실제 구현 경계 | 시제품 | 시제품 동작 변경 |
-| [README.md](../README.md) | 폴더의 짧은 안내 | 활성 | 문서 구성 변경 |
+| [README.md](../README.md) | 처음 보는 사람용 소개·현재 상태·빠른 시작·문서 링크 | 활성 | 문서 구성·실행 방법·검증 상태 변경 |
 
 ## 우선순위와 충돌 처리
 
