@@ -6,7 +6,7 @@
 
 - WPF/.NET 10 앱, 기록 시작·일시정지·종료와 첫 동의, 기록 의사 재시작 후 유지. 첫 실행은 Off.
 - Windows Graphics Capture의 창별 프레임을 PNG로 인코딩. 모니터 전체 자동 캡처는 사용하지 않음.
-- 활성 창 변경, 마우스 클릭 뒤 변화, 마지막 입력 뒤 정지, 30초 유휴 확인으로 캡처 후보 생성. 마우스 좌표·키 값·클립보드 내용은 수집하지 않음.
+- 활성 창 변경, 마우스 클릭 뒤 변화, 마지막 입력 뒤 정지, 30초 유휴 확인으로 캡처 후보 생성. 클릭 감지 저수준 훅은 별도 메시지 스레드에서 실행하고 UI에는 후보만 전달한다. 마우스 좌표·키 값·클립보드 내용은 수집하지 않음.
 - 사용자가 지정한 실행 파일·창 제목 수동 제외, 저장 직전 재확인, 중단 중 도착한 프레임 폐기.
 - SQLite WAL/FULL 메타데이터, 픽셀 해시 기반 동일 원본 공유와 별도 발생 시각, 임시 파일 기록·flush·이동·DB 트랜잭션, 시작 시 고아/누락 파일 처리.
 - 타임라인·장면 상세·캡션·선택 순서, 명시적 이미지/캡션 클립보드 복사, PNG+manifest 자료 폴더 내보내기.
@@ -43,7 +43,7 @@
 1. .NET 10 SDK가 설치된 Windows의 저장소 루트에서 `dotnet build DevMemoir.sln`을 실행한다.
 2. Debug 빌드는 `src/DevMemoir.App/bin/Debug/net10.0-windows10.0.26100.0/DevMemoir.App.exe`에 있다. 실행 폴더가 필요하면 `dotnet publish src/DevMemoir.App/DevMemoir.App.csproj -c Release -r win-x64 --self-contained false -o out/win-x64`로 프레임워크 종속 폴더를 만든다. `out/`은 `.gitignore` 대상의 로컬 산출물이다. 위 기록의 `out/win-x64-updated`·`-responsive`·`-content-detail`은 실행 중인 앱을 덮어쓰지 않으려고 쓴 임시 게시 폴더이며 저장소에는 없다.
 3. 처음에는 기록이 Off다. 시작 버튼을 눌러 활성 창 기록 범위를 확인하고 허용한다.
-4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-capture` 중 하나를 붙여 실행한다. 임시 폴더만 쓰고 종료 코드 0이면 통과다. 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`)에 남는다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
+4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-capture`, `--self-test-mouse-hook` 중 하나를 붙여 실행한다. 종료 코드 0이면 통과다. 저장·UI·캡처 점검은 임시 폴더를 쓰고 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`)에 남는다. 마우스 훅 점검은 별도 스레드에서 훅을 두 번 시작·종료하고 입력이나 화면을 기록하지 않는다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
 
 현재 대상 프레임워크는 Windows SDK 26100이며 이 환경의 Windows 11에서 자체 검증했다. 배포 대상 Windows 버전은 M0 호환성 시험 뒤 확정한다.
 
@@ -81,3 +81,8 @@
 
 - [비평 보고서](reviews/code-doc-critique-2026-11-29.md)의 사람 결정이 필요 없는 항목을 고쳤다. 두 번째 인스턴스 종료 시 소유하지 않은 뮤텍스를 해제하던 예외 경로를 고쳤다. 타이머마다 만들던 프로세스 객체를 캐시하고, 새로 고침의 사용량 중복 계산을 없앴다. 장면 행 매핑 중복을 합치고 호출처 없는 `Reorder`를 삭제했다. 문서의 지난 Git 상태, 빠진 `project_captures` 테이블, 저장소에 없는 `out/` 링크도 정정했다.
 - Debug 빌드 경고 0·오류 0, `--self-test-store`·`--self-test-ui` 통과. Release 프레임워크 종속 게시(임시 폴더)와 그 실행 파일의 저장 자체 점검 통과. 캡처 자체 점검과 실제 두 번째 인스턴스 실행은 하지 않았다. 세션 일괄 연결과 자동 정리의 충돌, 창 제목 제외 규칙 등 정책 항목은 보고서의 제안으로만 남겼다.
+
+## 2026-11-29 P2-1 마우스 훅 분리
+
+- `WH_MOUSE_LL`의 설치·메시지 루프·해제를 전용 백그라운드 스레드로 옮겼다. 콜백은 현재 전경 창 핸들과 클릭 시각만 UI에 비동기로 전달하며, 마우스 좌표·키 값·클립보드는 저장하지 않는다. 기록을 멈추거나 창을 닫으면 훅 스레드를 종료한다.
+- `dotnet build DevMemoir.sln -c Debug --no-restore` 성공(경고 0·오류 0), `--self-test-mouse-hook`(다른 스레드에서 훅 설치·종료 2회), `--self-test-store`, `--self-test-ui` 모두 종료 코드 0. 실제 기록 중 클릭 반응과 다른 앱의 마우스 지연은 현장 측정 전이며 M0-G02는 완료하지 않았다.

@@ -35,6 +35,22 @@ public partial class App : Application
             await RunUiSelfTest();
             return;
         }
+        if (e.Args.Contains("--self-test-mouse-hook"))
+        {
+            var hook = new MouseClickHook((_, _) => { });
+            try
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    if (!hook.Start() || hook.ThreadManagedId == Environment.CurrentManagedThreadId)
+                        throw new InvalidOperationException("Mouse hook did not start on a dedicated thread.");
+                    hook.Stop();
+                }
+                Shutdown(0);
+            }
+            catch { Shutdown(1); }
+            return;
+        }
         var instanceLock = new Mutex(true, "Local\\DevMemoir.SingleInstance", out var firstInstance);
         if (!firstInstance)
         {
