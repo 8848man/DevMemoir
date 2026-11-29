@@ -912,12 +912,17 @@ public partial class MainWindow : Window
     {
         var selected = _selectedContentId is long contentId ? _store.ListContentCaptures(contentId) : [];
         if (selected.Count == 0) { MessageBox.Show("묶음에 장면을 먼저 추가해 주세요."); return; }
+        var appNameChoice = MessageBox.Show(
+            "내보내기 목록에 앱 실행 파일 이름(appName)을 포함할까요?\n기본값은 제외입니다. 이미지 자체와 캡션은 그대로 내보냅니다.",
+            "내보내기 옵션", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No);
+        if (appNameChoice == MessageBoxResult.Cancel) return;
         var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DevMemoir Exports");
         try
         {
             var target = ContentExporter.Export(selected, parent,
                 _store.ListProjects().FirstOrDefault(p => p.Id == _selectedProjectId)?.Name,
-                (ContentList.SelectedItem as ContentRow)?.Title);
+                (ContentList.SelectedItem as ContentRow)?.Title,
+                includeAppName: appNameChoice == MessageBoxResult.Yes);
             MessageBox.Show("자료를 내보냈습니다:\n" + target);
         }
         catch (Exception ex) { MessageBox.Show("내보내기에 실패했습니다: " + ex.Message); }

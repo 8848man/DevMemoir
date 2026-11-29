@@ -67,6 +67,21 @@ internal static class StoreSelfTest
             Require(File.Exists(Path.Combine(exported, "images", "001.png")), "Selected image must be exported");
             Require(File.ReadAllText(Path.Combine(exported, "manifest.json")).Contains("Published caption test"),
                 "Caption must be in export manifest");
+            using (var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(exported, "manifest.json"))))
+            {
+                Require(manifest.RootElement.GetProperty("format").GetString() == "devmemoir-v2", "Export format must be v2");
+                var item = manifest.RootElement.GetProperty("items")[0];
+                Require(item.GetProperty("payloadKey").GetString() ==
+                    Path.GetFileNameWithoutExtension(store.ListCaptures().Single(row => row.Id == fourth.Id).PayloadPath),
+                    "Payload key must match the stored image key");
+                Require(!item.TryGetProperty("pixelHash", out _) && !item.TryGetProperty("appName", out _),
+                    "Default export must omit old hash field and app name");
+            }
+            var exportedWithAppName = ContentExporter.Export(store.ListSelectedCaptures(), Path.Combine(root, "exports"),
+                includeAppName: true);
+            using (var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(exportedWithAppName, "manifest.json"))))
+                Require(manifest.RootElement.GetProperty("items")[0].GetProperty("appName").GetString() == window.ProcessName,
+                    "Explicit export option must include app name");
             var missing = store.ListCaptures().Single(row => row.Id == fourth.Id).PayloadPath!;
             File.Delete(missing);
             var orphan = Path.Combine(root, "payloads", "orphan.png");
