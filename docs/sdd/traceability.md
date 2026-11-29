@@ -5,14 +5,14 @@
 | ID | 단계 | 설계 위치 | 검증 증거로 남길 것 | 상태 |
 |---|---|---|---|---|
 | M0-G01 | M0 | [구현 설계 3장](../windows-implementation-v0.1.md#3-m0의-최우선-기술-게이트) | 자체 테스트 창 WGC 성공. 일반 앱·제외·OS 철회·대체 흐름 기록 필요 | 부분 구현 |
-| M0-G02 | M0 | [구현 설계 3·8장](../windows-implementation-v0.1.md) | 촬영·해시·저장 작업을 UI 밖으로 이동하고 합성 창 점검에서 UI 타이머 진행 확인. 실제 개발 세션의 체감 지연·CPU·저장량 측정 필요 | 부분 구현 |
+| M0-G02 | M0 | [구현 설계 3·8장](../windows-implementation-v0.1.md), [클릭 훅 스레드](../../src/DevMemoir.App/Capture/MouseClickHook.cs) | 촬영·해시·저장 작업을 UI 밖으로 이동하고 클릭 훅을 전용 메시지 스레드로 분리. 빌드·기존 자체 점검 결과는 [구현 상태 기록](../implementation-status-2026-11-28.md)에 기록. 실제 개발 세션의 저장량·CPU·프레임 누락·기록 중 마우스 지연 측정 필요 | 부분 구현 |
 | M0-G03 | M0 | [공개 기준 조사](../research/screenpipe-baseline-2026-11-28.md) | App v2.7.175·현행 상업 라이선스·공개 기능군 확인. 세부 대조는 후속 | 검증됨 |
 | M1-01 | M1 | [구현 설계 2·4장](../windows-implementation-v0.1.md) | 세션 시작·일시정지·재개·종료 후 상태·타임라인 현장 확인 | 구현됨 |
 | M1-02 | M1 | [구현 설계 4·5장](../windows-implementation-v0.1.md) | 전환·클릭 변화·입력 정지·유휴 캡처의 트리거·시각 현장 기록 | 부분 구현 |
 | M1-03 | M1 | [구현 설계 5·6장](../windows-implementation-v0.1.md) | 합성 이미지 3발생/1페이로드·재시작 유지 통과, 실제 화면 반복 확인 필요 | 구현됨 |
 | M1-04 | M1 | [구현 설계 3·7장](../windows-implementation-v0.1.md) | 세션 삭제 시 전용 원본·콘텐츠/프로젝트 관계 제거와 공유 원본·발행 제목 보존 자체 점검 통과. 실제 UI 확인 필요 | 구현됨 |
 | M1-05 | M1 | [관계 흐름](../ux/project-content-relations-v0.1.md) · [콘텐츠 계층 구현](../../src/DevMemoir.App/Data/ContentCatalog.cs) | 세션 카드→장면 갤러리, 프로젝트→콘텐츠 전용 상세→프로젝트 왕복, 장면 관계·캡션 자체 UI 점검 통과. 종료 대화상자와 실제 사용 UI 확인 필요 | 구현됨 |
-| M1-06 | M1 | [구현 설계 9장](../windows-implementation-v0.1.md) | PNG+캡션 manifest 내보내기 통과. 실제 편집기 붙여넣기·콘텐츠 한 편 제작 필요 | 구현됨 |
+| M1-06 | M1 | [구현 설계 9장](../windows-implementation-v0.1.md) | `devmemoir-v2`·`payloadKey`·`appName` 기본 제외/선택 포함 저장 자체 점검 통과(2026-11-29). 실제 편집기 붙여넣기·콘텐츠 한 편 제작 필요 | 구현됨 |
 | M1-07 | M1 | [구현 설계 8장](../windows-implementation-v0.1.md) | T 초과 정리 합성 검증. H 도달 현장 확인·기본값 실측 필요 | 구현됨 |
 | M1-08 | M1 | [구현 설계 7장](../windows-implementation-v0.1.md) | 기본 Off, M1 앱에서 원격 AI 전송 없음 확인 | 구현됨 |
 | M1-09 | M1 | [구현 설계 3·4장](../windows-implementation-v0.1.md) | 앱 설정 유지 합성 검증. OS 철회·재허용 동작 확인 필요 | 부분 구현 |

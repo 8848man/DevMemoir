@@ -20,10 +20,6 @@ public partial class MainWindow : Window
     [StructLayout(LayoutKind.Sequential)]
     private struct LastInputInfo { public uint Size; public uint Time; }
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
-    private delegate IntPtr MouseHookProc(int code, IntPtr message, IntPtr data);
-    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int idHook, MouseHookProc callback, IntPtr module, uint threadId);
-    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
-    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
 
     private static readonly string OwnProcessName = GetOwnProcessName();
     private readonly AppStore _store;
@@ -38,8 +34,7 @@ public partial class MainWindow : Window
     private bool _stopping;
     private bool _recordingActive;
     private bool _wasIdle;
-    private readonly MouseHookProc _mouseHookCallback;
-    private IntPtr _mouseHook;
+    private readonly MouseClickHook _mouseHook;
     private DateTimeOffset _lastCaptureAt = DateTimeOffset.MinValue;
     private DateTimeOffset _clickDue = DateTimeOffset.MaxValue;
     private IntPtr _clickWindow;
@@ -63,7 +58,16 @@ public partial class MainWindow : Window
         InitializeComponent();
         _store = new AppStore(dataRoot);
         _store.EndInterruptedSessions();
-        _mouseHookCallback = OnMouseHook;
+        _mouseHook = new MouseClickHook((window, clickedAt) =>
+        {
+            if (Dispatcher.HasShutdownStarted) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_recordingActive) return;
+                _clickWindow = window;
+                _clickDue = clickedAt.AddMilliseconds(750);
+            });
+        });
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += Tick;
         PublicationDate.SelectedDate = DateTime.Today;
@@ -109,7 +113,7 @@ public partial class MainWindow : Window
         }
         _recordingEpoch++;
         _timer.Stop();
-        if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
+        _mouseHook.Stop();
         if (_sessionId is not null) _store.EndSession(_sessionId);
     }
 
@@ -245,19 +249,6 @@ public partial class MainWindow : Window
         finally { if (ReferenceEquals(_captureTask, task)) _captureTask = null; }
     }
 
-    private IntPtr OnMouseHook(int code, IntPtr message, IntPtr data)
-    {
-        if (code >= 0 && (message == (IntPtr)0x0202 || message == (IntPtr)0x0205))
-        {
-            if (_recordingActive)
-            {
-                _clickWindow = ForegroundWindow.Handle;
-                _clickDue = DateTimeOffset.UtcNow.AddMilliseconds(750);
-            }
-        }
-        return CallNextHookEx(_mouseHook, code, message, data);
-    }
-
     private static string GetOwnProcessName()
     {
         using var process = Process.GetCurrentProcess();
@@ -358,15 +349,15 @@ public partial class MainWindow : Window
     {
         var settings = _store.Settings;
         _recordingActive = settings.RecordingEnabled && !settings.Paused;
-        if (_recordingActive && _mouseHook == IntPtr.Zero)
+        if (_recordingActive)
         {
-            _mouseHook = SetWindowsHookEx(14, _mouseHookCallback, IntPtr.Zero, 0);
-            if (_mouseHook == IntPtr.Zero) SetStatus("기록은 켜져 있지만 마우스 클릭 감지를 시작하지 못했습니다.");
+            if (!_mouseHook.Start()) SetStatus("기록은 켜져 있지만 마우스 클릭 감지를 시작하지 못했습니다.");
         }
-        else if (!_recordingActive && _mouseHook != IntPtr.Zero)
+        else
         {
-            UnhookWindowsHookEx(_mouseHook);
-            _mouseHook = IntPtr.Zero;
+            _mouseHook.Stop();
+            _clickWindow = IntPtr.Zero;
+            _clickDue = DateTimeOffset.MaxValue;
         }
         SideStatus.Text = !settings.RecordingEnabled ? "꺼짐" : settings.Paused ? "일시정지" : "기록 중";
         HeroStatus.Text = !settings.RecordingEnabled ? "● 기록 꺼짐" : settings.Paused ? "● 일시정지" : "● 기록 중";
@@ -921,12 +912,17 @@ public partial class MainWindow : Window
     {
         var selected = _selectedContentId is long contentId ? _store.ListContentCaptures(contentId) : [];
         if (selected.Count == 0) { MessageBox.Show("묶음에 장면을 먼저 추가해 주세요."); return; }
+        var appNameChoice = MessageBox.Show(
+            "내보내기 목록에 앱 실행 파일 이름(appName)을 포함할까요?\n기본값은 제외입니다. 이미지 자체와 캡션은 그대로 내보냅니다.",
+            "내보내기 옵션", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No);
+        if (appNameChoice == MessageBoxResult.Cancel) return;
         var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DevMemoir Exports");
         try
         {
             var target = ContentExporter.Export(selected, parent,
                 _store.ListProjects().FirstOrDefault(p => p.Id == _selectedProjectId)?.Name,
-                (ContentList.SelectedItem as ContentRow)?.Title);
+                (ContentList.SelectedItem as ContentRow)?.Title,
+                includeAppName: appNameChoice == MessageBoxResult.Yes);
             MessageBox.Show("자료를 내보냈습니다:\n" + target);
         }
         catch (Exception ex) { MessageBox.Show("내보내기에 실패했습니다: " + ex.Message); }
