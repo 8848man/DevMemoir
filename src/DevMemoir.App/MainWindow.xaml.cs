@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
     [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
 
+    private static readonly string OwnProcessName = GetOwnProcessName();
     private readonly AppStore _store;
     private readonly WgcCapture _capturer = new();
     private readonly DispatcherTimer _timer;
@@ -198,7 +199,7 @@ public partial class MainWindow : Window
     {
         if (_capturing || _sessionId is null) return;
         var window = ForegroundWindow.Current();
-        if (window is null || window.ProcessName.Equals(Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase))
+        if (window is null || window.ProcessName.Equals(OwnProcessName, StringComparison.OrdinalIgnoreCase))
         {
             _lastWindow = IntPtr.Zero;
             return;
@@ -255,6 +256,12 @@ public partial class MainWindow : Window
             }
         }
         return CallNextHookEx(_mouseHook, code, message, data);
+    }
+
+    private static string GetOwnProcessName()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.ProcessName;
     }
 
     private static TimeSpan IdleTime()
@@ -430,8 +437,9 @@ public partial class MainWindow : Window
         _publications = _store.ListPublications();
         FilterPublications();
         var settings = _store.Settings;
-        StorageText.Text = $"자료 사용량: {_store.UsedBytes() / (double)(1L << 30):0.00} GB  ·  삭제 시작 {settings.CleanupStartBytes / (double)(1L << 30):0.##} GB  ·  최대 {settings.HardCapBytes / (double)(1L << 30):0.##} GB";
-        HeroStorage.Text = $"{_store.UsedBytes() / (double)(1L << 30):0.00} GB";
+        var usedGb = _store.UsedBytes() / (double)(1L << 30);
+        StorageText.Text = $"자료 사용량: {usedGb:0.00} GB  ·  삭제 시작 {settings.CleanupStartBytes / (double)(1L << 30):0.##} GB  ·  최대 {settings.HardCapBytes / (double)(1L << 30):0.##} GB";
+        HeroStorage.Text = $"{usedGb:0.00} GB";
         RefreshDetailRelations();
         _refreshing = false;
         RefreshStatus();
