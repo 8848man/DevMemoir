@@ -407,7 +407,7 @@
                             <TextBlock Text="캡처 및 보관" FontSize="17" FontWeight="Bold"/>
                             <TextBlock Text="기록 허용은 직접 끄기 전까지 유지됩니다. Windows 접근이 거부되면 촬영을 멈춥니다." Foreground="#687289" TextWrapping="Wrap" Margin="0,7,0,18"/>
                             <TextBlock Text="제외할 실행 파일 이름 (쉼표로 구분)"/><TextBox x:Name="ExcludedAppsText" Margin="0,6,0,12"/>
-                            <TextBlock Text="제외할 창 제목 (한 줄에 하나)"/><TextBox x:Name="ExcludedWindowsText" Height="70" AcceptsReturn="True" Margin="0,6,0,12"/>
+                            <TextBlock Text="제외할 창 제목 (한 줄에 하나)"/><TextBlock Text="입력한 문구가 창 제목에 포함되면 제외합니다. 대소문자는 구분하지 않습니다." Foreground="#687289" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/><TextBox x:Name="ExcludedWindowsText" Height="70" AcceptsReturn="True" Margin="0,6,0,12"/>
                             <TextBlock Text="자료 삭제 시작 용량 (GB)"/><TextBox x:Name="CleanupStartText" Margin="0,6,0,12"/>
                             <TextBlock Text="최대 자료 용량 (GB)"/><TextBox x:Name="HardCapText" Margin="0,6,0,12"/>
                             <WrapPanel><Button Content="설정 저장" Style="{StaticResource PrimaryButton}" Click="SaveSettingsClicked"/>

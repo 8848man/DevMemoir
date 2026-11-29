@@ -10,7 +10,7 @@
 | M1-01 | M1 | [구현 설계 2·4장](../windows-implementation-v0.1.md) | 세션 시작·일시정지·재개·종료 후 상태·타임라인 현장 확인 | 구현됨 |
 | M1-02 | M1 | [구현 설계 4·5장](../windows-implementation-v0.1.md) | 전환·클릭 변화·입력 정지·유휴 캡처의 트리거·시각 현장 기록 | 부분 구현 |
 | M1-03 | M1 | [구현 설계 5·6장](../windows-implementation-v0.1.md) | 합성 이미지 3발생/1페이로드·재시작 유지 통과, 실제 화면 반복 확인 필요 | 구현됨 |
-| M1-04 | M1 | [구현 설계 3·7장](../windows-implementation-v0.1.md) | 세션 삭제 시 전용 원본·콘텐츠/프로젝트 관계 제거와 공유 원본·발행 제목 보존 자체 점검 통과. 실제 UI 확인 필요 | 구현됨 |
+| M1-04 | M1 | [구현 설계 3·7장](../windows-implementation-v0.1.md), [제외 판정](../../src/DevMemoir.App/Capture/CaptureExclusion.cs) | 세션 삭제 자체 점검 통과. 2026-11-29 제목 부분 일치·대소문자 무시, 후보/현재 값의 제외, 전경 창 변경 폐기를 `--self-test-exclusion`로 점검. 실제 UI·캡처·내보내기 확인 필요 | 구현됨 |
 | M1-05 | M1 | [관계 흐름](../ux/project-content-relations-v0.1.md) · [콘텐츠 계층 구현](../../src/DevMemoir.App/Data/ContentCatalog.cs) | 세션 카드→장면 갤러리, 프로젝트→콘텐츠 전용 상세→프로젝트 왕복, 장면 관계·캡션 자체 UI 점검 통과. 종료 대화상자와 실제 사용 UI 확인 필요 | 구현됨 |
 | M1-06 | M1 | [구현 설계 9장](../windows-implementation-v0.1.md) | `devmemoir-v2`·`payloadKey`·`appName` 기본 제외/선택 포함 저장 자체 점검 통과(2026-11-29). 실제 편집기 붙여넣기·콘텐츠 한 편 제작 필요 | 구현됨 |
 | M1-07 | M1 | [구현 설계 8장](../windows-implementation-v0.1.md) | T 초과 정리 합성 검증. H 도달 현장 확인·기본값 실측 필요 | 구현됨 |
