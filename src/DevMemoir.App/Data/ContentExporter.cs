@@ -6,7 +6,7 @@ namespace DevMemoir.App.Data;
 internal static class ContentExporter
 {
     public static string Export(IReadOnlyList<CaptureRow> selected, string parent,
-        string? projectName = null, string? contentTitle = null)
+        string? projectName = null, string? contentTitle = null, bool includeAppName = false)
     {
         if (selected.Count == 0) throw new InvalidOperationException("No captures selected.");
         Directory.CreateDirectory(parent);
@@ -21,12 +21,22 @@ internal static class ContentExporter
                 if (row.PayloadPath is null || !File.Exists(row.PayloadPath)) continue;
                 var name = $"{index + 1:000}.png";
                 File.Copy(row.PayloadPath, Path.Combine(temporary, "images", name));
-                entries.Add(new { order = index + 1, file = "images/" + name,
-                    pixelHash = Path.GetFileNameWithoutExtension(row.PayloadPath),
-                    row.Id, row.CapturedAt, row.Trigger, row.AppName, row.Caption, row.SessionId });
+                var entry = new Dictionary<string, object?>
+                {
+                    ["order"] = index + 1,
+                    ["file"] = "images/" + name,
+                    ["payloadKey"] = Path.GetFileNameWithoutExtension(row.PayloadPath),
+                    ["id"] = row.Id,
+                    ["capturedAt"] = row.CapturedAt,
+                    ["trigger"] = row.Trigger,
+                    ["caption"] = row.Caption,
+                    ["sessionId"] = row.SessionId
+                };
+                if (includeAppName) entry["appName"] = row.AppName;
+                entries.Add(entry);
             }
             if (entries.Count == 0) throw new InvalidOperationException("No original images are available.");
-            var manifest = JsonSerializer.Serialize(new { format = "devmemoir-v1",
+            var manifest = JsonSerializer.Serialize(new { format = "devmemoir-v2",
                 exportedAt = DateTimeOffset.UtcNow, projectName, contentTitle, items = entries },
                 new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
             using (var file = new FileStream(Path.Combine(temporary, "manifest.json"), FileMode.CreateNew))

@@ -12,7 +12,7 @@
 | M1-03 | M1 | [구현 설계 5·6장](../windows-implementation-v0.1.md) | 합성 이미지 3발생/1페이로드·재시작 유지 통과, 실제 화면 반복 확인 필요 | 구현됨 |
 | M1-04 | M1 | [구현 설계 3·7장](../windows-implementation-v0.1.md) | 세션 삭제 시 전용 원본·콘텐츠/프로젝트 관계 제거와 공유 원본·발행 제목 보존 자체 점검 통과. 실제 UI 확인 필요 | 구현됨 |
 | M1-05 | M1 | [관계 흐름](../ux/project-content-relations-v0.1.md) · [콘텐츠 계층 구현](../../src/DevMemoir.App/Data/ContentCatalog.cs) | 세션 카드→장면 갤러리, 프로젝트→콘텐츠 전용 상세→프로젝트 왕복, 장면 관계·캡션 자체 UI 점검 통과. 종료 대화상자와 실제 사용 UI 확인 필요 | 구현됨 |
-| M1-06 | M1 | [구현 설계 9장](../windows-implementation-v0.1.md) | PNG+캡션 manifest 내보내기 통과. 실제 편집기 붙여넣기·콘텐츠 한 편 제작 필요 | 구현됨 |
+| M1-06 | M1 | [구현 설계 9장](../windows-implementation-v0.1.md) | `devmemoir-v2`·`payloadKey`·`appName` 기본 제외/선택 포함 저장 자체 점검 통과(2026-11-29). 실제 편집기 붙여넣기·콘텐츠 한 편 제작 필요 | 구현됨 |
 | M1-07 | M1 | [구현 설계 8장](../windows-implementation-v0.1.md) | T 초과 정리 합성 검증. H 도달 현장 확인·기본값 실측 필요 | 구현됨 |
 | M1-08 | M1 | [구현 설계 7장](../windows-implementation-v0.1.md) | 기본 Off, M1 앱에서 원격 AI 전송 없음 확인 | 구현됨 |
 | M1-09 | M1 | [구현 설계 3·4장](../windows-implementation-v0.1.md) | 앱 설정 유지 합성 검증. OS 철회·재허용 동작 확인 필요 | 부분 구현 |
