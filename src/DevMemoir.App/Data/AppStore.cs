@@ -398,7 +398,9 @@ internal sealed partial class AppStore
             LEFT JOIN publications pub ON pub.id=pc.publication_id
             GROUP BY p.hash
             HAVING SUM(CASE WHEN pub.id IS NULL OR c.selected_order IS NOT NULL
-              OR EXISTS (SELECT 1 FROM project_captures pc2 WHERE pc2.capture_id=c.id)
+              OR (EXISTS (SELECT 1 FROM project_captures pc2 WHERE pc2.capture_id=c.id)
+                AND NOT EXISTS (SELECT 1 FROM content_captures cc2 JOIN contents ct2 ON ct2.id=cc2.content_id
+                  WHERE cc2.capture_id=c.id AND ct2.publication_id IS NOT NULL))
               OR EXISTS (SELECT 1 FROM content_captures cc JOIN contents ct ON ct.id=cc.content_id
                 WHERE cc.capture_id=c.id AND ct.publication_id IS NULL)
               THEN 1 ELSE 0 END)=0

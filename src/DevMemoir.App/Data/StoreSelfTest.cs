@@ -133,9 +133,10 @@ internal static class StoreSelfTest
             store.PublishContent(video, "https://example.com/video", "video",
                 DateOnly.FromDateTime(DateTime.Today.AddDays(-40)));
             store.SetProjectCapture(project, work.Id, true);
-            Require(store.CleanupExpired(1) == 0, "Project-only storage must protect an otherwise published original");
-            store.SetProjectCapture(project, work.Id, false);
-            Require(store.CleanupExpired(1) == 1, "All published content may expire after threshold");
+            Require(store.CleanupExpired(long.MaxValue) == 0, "Cleanup must wait until the size threshold is exceeded");
+            Require(store.CleanupExpired(1) == 1, "Published content may expire despite direct project storage");
+            Require(store.ListProjectRelations(work.Id).Single(p => p.Id == project).Direct,
+                "Direct project relation must remain after the original expires");
             Require(store.ListContentCaptures(article).Single().PayloadPath is null
                 && store.ListContentCaptures(video).Single().PayloadPath is null,
                 "Both contents must keep the occurrence reference after original expiry");
@@ -147,6 +148,9 @@ internal static class StoreSelfTest
                 && store.ListProjectCaptures(project).Any(c => c.Id == projectOnly.Id && c.ContentTitles is null),
                 "Project gallery must include content-linked and directly stored scenes with relationship labels");
             Require(store.CleanupExpired(1) == 0, "Project-only unpublished scene must survive cleanup");
+            store.AddPublication("Legacy publication", null, null,
+                DateOnly.FromDateTime(DateTime.Today.AddDays(-40)), [projectOnly.Id]);
+            Require(store.CleanupExpired(1) == 0, "A scene outside content must retain direct project protection");
             store.EndInterruptedSessions();
             Require(store.ListSessions().Single().EndedAt is not null, "Interrupted session must have an end time");
             store.SetSessionTitle(session, "개발 검증 세션");

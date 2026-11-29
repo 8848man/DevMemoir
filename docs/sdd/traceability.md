@@ -16,7 +16,7 @@
 | M1-07 | M1 | [구현 설계 8장](../windows-implementation-v0.1.md) | T 초과 정리 합성 검증. H 도달 현장 확인·기본값 실측 필요 | 구현됨 |
 | M1-08 | M1 | [구현 설계 7장](../windows-implementation-v0.1.md) | 기본 Off, M1 앱에서 원격 AI 전송 없음 확인 | 구현됨 |
 | M1-09 | M1 | [구현 설계 3·4장](../windows-implementation-v0.1.md) | 앱 설정 유지 합성 검증. OS 철회·재허용 동작 확인 필요 | 부분 구현 |
-| M1-10 | M1 | [구현 설계 6·8장](../windows-implementation-v0.1.md) | 공유 미발행 참조 보호·만료 정리 합성 검증, 실제 자료 확인 필요 | 구현됨 |
+| M1-10 | M1 | [구현 설계 6·8장](../windows-implementation-v0.1.md), `AppStore.CleanupExpired` | 공유 미발행 참조 보호·만료 정리 합성 검증. 2026-11-29 직접 보관한 발행 콘텐츠 장면의 만료, 삭제 시작 용량 이하 보존, 콘텐츠 밖 직접 보관 장면 보호를 `--self-test-store`로 확인. 실제 자료 확인 필요 | 구현됨 |
 | M1-11 | M1 | [구현 설계 6·8장](../windows-implementation-v0.1.md) | 원본 삭제 후 발행 참조 2건 유지 합성 검증, UI 검색 확인 필요 | 구현됨 |
 | M2-01 | M2 | [구현 설계 6장](../windows-implementation-v0.1.md) | 한 발생이 여러 가상 갤러리에 나타나고 파일 복제 없음 | 계획 |
 | M2-02 | M2 | [구현 설계 6장](../windows-implementation-v0.1.md) | 관계 추가·제거 후 갤러리와 내보내기 일치 | 계획 |
