@@ -40,9 +40,10 @@
 
 ## 실행
 
-1. .NET 10 SDK가 설치된 Windows에서 저장소 루트에서 dotnet build DevMemoir.sln을 실행한다.
-2. 간단히 실행하려면 out/win-x64/DevMemoir.App.exe를 연다. 해당 폴더의 DLL과 설정 파일을 함께 둔다. Debug 빌드는 src/DevMemoir.App/bin/Debug/net10.0-windows10.0.26100.0/DevMemoir.App.exe에 있다.
+1. .NET 10 SDK가 설치된 Windows의 저장소 루트에서 `dotnet build DevMemoir.sln`을 실행한다.
+2. Debug 빌드는 `src/DevMemoir.App/bin/Debug/net10.0-windows10.0.26100.0/DevMemoir.App.exe`에 있다. 실행 폴더가 필요하면 `dotnet publish src/DevMemoir.App/DevMemoir.App.csproj -c Release -r win-x64 --self-contained false -o out/win-x64`로 프레임워크 종속 폴더를 만든다. `out/`은 `.gitignore` 대상의 로컬 산출물이다. 위 기록의 `out/win-x64-updated`·`-responsive`·`-content-detail`은 실행 중인 앱을 덮어쓰지 않으려고 쓴 임시 게시 폴더이며 저장소에는 없다.
 3. 처음에는 기록이 Off다. 시작 버튼을 눌러 활성 창 기록 범위를 확인하고 허용한다.
+4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-capture` 중 하나를 붙여 실행한다. 임시 폴더만 쓰고 종료 코드 0이면 통과다. 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`)에 남는다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
 
 현재 대상 프레임워크는 Windows SDK 26100이며 이 환경의 Windows 11에서 자체 검증했다. 배포 대상 Windows 버전은 M0 호환성 시험 뒤 확정한다.
 
@@ -75,3 +76,8 @@
 
 - `콘텐츠 묶음 → 프로젝트` 화면에서는 콘텐츠 목록과 프로젝트에 보관된 장면을 보여준다. 콘텐츠 행을 선택하거나 새 콘텐츠를 만들면 장면 구성·캡션·순서·복사·발행 도구가 있는 콘텐츠 전용 화면으로 전환된다. 상단 뒤로 가기는 프로젝트 화면으로 돌아가며, 경로 표시에도 프로젝트와 콘텐츠 제목을 반영한다.
 - Release UI 자체 점검에서 프로젝트 화면, 콘텐츠 상세 진입, 구성 장면 표시, 프로젝트 화면 복귀를 확인하고 두 화면의 렌더 이미지를 검토했다. 실행 중인 버전을 유지하기 위해 `out/win-x64-content-detail`에 게시했으며 해당 실행 폴더의 UI·저장 자체 점검도 통과했다. 실제 콘텐츠 편집기와 사용자의 프로젝트 자료로 하는 수동 확인은 남아 있다.
+
+## 2026-11-29 코드·문서 비평 정리
+
+- [비평 보고서](reviews/code-doc-critique-2026-11-29.md)의 사람 결정이 필요 없는 항목을 고쳤다. 두 번째 인스턴스 종료 시 소유하지 않은 뮤텍스를 해제하던 예외 경로를 고쳤다. 타이머마다 만들던 프로세스 객체를 캐시하고, 새로 고침의 사용량 중복 계산을 없앴다. 장면 행 매핑 중복을 합치고 호출처 없는 `Reorder`를 삭제했다. 문서의 지난 Git 상태, 빠진 `project_captures` 테이블, 저장소에 없는 `out/` 링크도 정정했다.
+- Debug 빌드 경고 0·오류 0, `--self-test-store`·`--self-test-ui` 통과. Release 프레임워크 종속 게시(임시 폴더)와 그 실행 파일의 저장 자체 점검 통과. 캡처 자체 점검과 실제 두 번째 인스턴스 실행은 하지 않았다. 세션 일괄 연결과 자동 정리의 충돌, 창 제목 제외 규칙 등 정책 항목은 보고서의 제안으로만 남겼다.

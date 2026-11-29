@@ -35,13 +35,16 @@ public partial class App : Application
             await RunUiSelfTest();
             return;
         }
-        _instanceLock = new Mutex(true, "Local\\DevMemoir.SingleInstance", out var firstInstance);
+        var instanceLock = new Mutex(true, "Local\\DevMemoir.SingleInstance", out var firstInstance);
         if (!firstInstance)
         {
+            // This process does not own the mutex; releasing it in OnExit would throw.
+            instanceLock.Dispose();
             MessageBox.Show("DevMemoir가 이미 실행 중입니다.");
             Shutdown();
             return;
         }
+        _instanceLock = instanceLock;
         var window = new MainWindow();
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -165,13 +168,7 @@ public partial class App : Application
             for (var page = 0; page < window.Pages.Items.Count; page++)
             {
                 window.Pages.SelectedIndex = page;
-                window.UpdateLayout();
-                var bitmap = new RenderTargetBitmap(1200, 800, 96, 96, PixelFormats.Pbgra32);
-                bitmap.Render(window);
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                using var file = File.Create(Path.Combine(Path.GetTempPath(), "devmemoir-ui-check-" + page + ".png"));
-                encoder.Save(file);
+                SaveUiFrame(window, "devmemoir-ui-check-" + page + ".png");
             }
             window.Pages.SelectedIndex = 0;
             window.TimelineList.SelectedIndex = 0;

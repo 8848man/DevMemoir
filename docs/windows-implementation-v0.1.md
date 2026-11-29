@@ -152,7 +152,7 @@ Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](http
 
 ## 12. 첫 구현과 초기 제안의 차이
 
-- 현재 코드의 저장 테이블은 sessions, payloads, captures, projects, contents, content_captures, publications, publication_captures, capture_gaps, settings다. M1의 콘텐츠별 순서와 캡션은 content_captures에 저장한다. 이전 전역 선택 항목은 첫 시작 시 미분류 프로젝트의 `이전 콘텐츠 묶음` 초안으로 이전한다. 독립 ExclusionRule은 아직 없고 제외 규칙은 settings JSON에 둔다.
+- 현재 코드의 저장 테이블은 sessions(`title` 열 추가), payloads, captures, projects, contents(`updated_at` 열 추가), content_captures, project_captures, publications, publication_captures, capture_gaps, settings다. M1의 콘텐츠별 순서와 캡션은 content_captures에, 콘텐츠 없이 프로젝트에 직접 보관한 장면은 project_captures에 저장한다. 열 추가는 시작 시 `PRAGMA table_info` 확인 뒤 `ALTER TABLE`로 처리하며 `user_version` 기반 마이그레이션 번호는 아직 쓰지 않는다. 이전 전역 선택 항목은 첫 시작 시 미분류 프로젝트의 `이전 콘텐츠 묶음` 초안으로 이전한다. 독립 ExclusionRule은 아직 없고 제외 규칙은 settings JSON에 둔다.
 - 타임라인은 세션의 기록 시작·끝 시각으로 조회하고, 일시정지·재개는 같은 세션에 둔다. 정상 앱 종료 시 세션을 닫고, 비정상 종료 뒤 열린 세션은 다음 시작 때 마지막 캡처 시각으로 닫는다. 프로젝트와 콘텐츠는 촬영 전에 지정하지 않아도 된다.
 - UI는 WPF이고 세션·캡처 후보 판단은 MainWindow 코드 비하인드에 있다. 도메인과 UI의 분리는 후속 리팩터링 대상이다.
 - 캡처마다 WGC 세션을 새로 만들며 겹친 후보는 현재 조용히 건너뛴다. WGC 획득·픽셀 해시·용량 확인·파일/DB 저장은 UI 스레드 밖으로 이동했고, 앱이 뒤에 있는 동안 갤러리 전체 재바인딩을 미룬다. 캡처·저장·용량 실패의 갭은 기록하지만 바쁜 동안의 후보 누락은 기록하지 못한다. 유한 큐·썸네일 캐시는 아직 구현되지 않았다. 대량 자료와 실제 세션의 누락·성능을 계측한 뒤 보완한다.

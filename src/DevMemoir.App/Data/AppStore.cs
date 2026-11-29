@@ -238,6 +238,15 @@ internal sealed partial class AppStore
                     ? " WHERE c.session_id=$session ORDER BY c.captured_at DESC, c.id DESC"
                     : " ORDER BY c.captured_at DESC, c.id DESC LIMIT 1000");
         if (sessionId is not null) command.Parameters.AddWithValue("$session", sessionId);
+        return ReadCaptureRows(command);
+    }
+
+    /// <summary>
+    /// Reads rows shaped as: id, captured_at, trigger, app_name, window_title,
+    /// payload relative_path, caption, order, session_id.
+    /// </summary>
+    private List<CaptureRow> ReadCaptureRows(SqliteCommand command)
+    {
         using var rows = command.ExecuteReader();
         var result = new List<CaptureRow>();
         while (rows.Read())
@@ -259,22 +268,6 @@ internal sealed partial class AppStore
         using var db = Open();
         var order = selected ? Convert.ToInt32(Scalar(db, "SELECT COALESCE(MAX(selected_order),0)+1 FROM captures")) : (object)DBNull.Value;
         Execute(db, "UPDATE captures SET selected_order=$order WHERE id=$id", ("$order", order), ("$id", captureId));
-    }
-
-    public void Reorder(IReadOnlyList<long> captureIds)
-    {
-        using var db = Open();
-        using var transaction = db.BeginTransaction();
-        for (var i = 0; i < captureIds.Count; i++)
-        {
-            using var command = db.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "UPDATE captures SET selected_order=$order WHERE id=$id";
-            command.Parameters.AddWithValue("$order", i + 1);
-            command.Parameters.AddWithValue("$id", captureIds[i]);
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
     }
 
     public void DeleteCapture(long captureId)

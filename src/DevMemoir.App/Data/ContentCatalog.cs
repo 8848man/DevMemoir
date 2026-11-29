@@ -200,14 +200,7 @@ internal sealed partial class AppStore
             WHERE cc.content_id=$id ORDER BY cc.position,cc.capture_id
             """;
         command.Parameters.AddWithValue("$id", contentId);
-        using var rows = command.ExecuteReader();
-        var result = new List<CaptureRow>();
-        while (rows.Read()) result.Add(new CaptureRow(rows.GetInt64(0), rows.GetString(1), rows.GetString(2),
-            rows.GetString(3), rows.GetString(4),
-            rows.IsDBNull(5) ? null : Path.Combine(_payloadRoot, rows.GetString(5)),
-            rows.IsDBNull(6) ? null : rows.GetString(6), rows.GetInt32(7),
-            rows.IsDBNull(8) ? null : rows.GetString(8)));
-        return result;
+        return ReadCaptureRows(command);
     }
 
     public void AddCaptureToContent(long contentId, long captureId)
@@ -317,14 +310,7 @@ internal sealed partial class AppStore
             ORDER BY c.captured_at DESC,c.id DESC
             """;
         command.Parameters.AddWithValue("$project", projectId);
-        using var rows = command.ExecuteReader();
-        var result = new List<CaptureRow>();
-        while (rows.Read()) result.Add(new CaptureRow(rows.GetInt64(0), rows.GetString(1), rows.GetString(2),
-            rows.GetString(3), rows.GetString(4),
-            rows.IsDBNull(5) ? null : Path.Combine(_payloadRoot, rows.GetString(5)),
-            rows.IsDBNull(6) ? null : rows.GetString(6), rows.IsDBNull(7) ? null : rows.GetInt32(7),
-            rows.IsDBNull(8) ? null : rows.GetString(8)));
-        return result;
+        return ReadCaptureRows(command);
     }
 
     public List<ProjectCaptureRow> ListProjectCaptures(long projectId)
