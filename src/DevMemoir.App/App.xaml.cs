@@ -51,6 +51,12 @@ public partial class App : Application
             catch { Shutdown(1); }
             return;
         }
+        if (e.Args.Contains("--self-test-exclusion"))
+        {
+            try { CaptureExclusionSelfTest.Run(); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
         var instanceLock = new Mutex(true, "Local\\DevMemoir.SingleInstance", out var firstInstance);
         if (!firstInstance)
         {

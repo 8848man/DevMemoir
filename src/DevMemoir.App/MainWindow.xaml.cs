@@ -215,7 +215,7 @@ public partial class MainWindow : Window
             SetStatus($"기록 중 · {window.ProcessName} 앱 제외됨. 설정에서 제외 목록을 확인하세요.");
             return;
         }
-        if ((settings.ExcludedWindowTitles ?? []).Contains(window.Title, StringComparer.OrdinalIgnoreCase))
+        if (CaptureExclusion.Matches(window, settings))
         {
             SetStatus("기록 중 · 현재 창 제외됨. 설정에서 제외 목록을 확인하세요.");
             return;
@@ -289,25 +289,31 @@ public partial class MainWindow : Window
                 return;
             }
             var png = await Task.Run(() => _capturer.CapturePngAsync(window.Handle, CancellationToken.None));
-            var latest = _store.Settings;
-            if (epoch != _recordingEpoch || !latest.RecordingEnabled || latest.Paused
-                || (latest.ExcludedProcesses ?? []).Contains(window.ProcessName, StringComparer.OrdinalIgnoreCase)
-                || (latest.ExcludedWindowTitles ?? []).Contains(window.Title, StringComparer.OrdinalIgnoreCase)) return;
             var identity = await Task.Run(() => WgcCapture.PixelIdentity(png));
             if (epoch != _recordingEpoch) return;
             if (trigger == "클릭 후 변화" && _lastPixels.TryGetValue(window.Handle, out var previous) && previous == identity.PixelHash)
                 return;
-            var saved = await Task.Run(() =>
+            var latest = _store.Settings;
+            var currentWindow = ForegroundWindow.Current();
+            if (epoch != _recordingEpoch || !latest.RecordingEnabled || latest.Paused
+                || !CaptureExclusion.CanSave(window, currentWindow, latest)) return;
+            var saved = await Task.Run<bool?>(() =>
             {
                 if (_store.UsedBytes() + png.Length >= settings.HardCapBytes)
                 {
                     _store.CleanupExpired(settings.CleanupStartBytes);
                     if (_store.UsedBytes() + png.Length >= settings.HardCapBytes) return false;
                 }
-                _store.SaveCapture(session, window, trigger, png, identity);
+                // The title and foreground window may change while quota cleanup runs.
+                var saveWindow = ForegroundWindow.Current();
+                var saveSettings = _store.Settings;
+                if (!saveSettings.RecordingEnabled || saveSettings.Paused
+                    || !CaptureExclusion.CanSave(window, saveWindow, saveSettings)) return null;
+                _store.SaveCapture(session, saveWindow!, trigger, png, identity);
                 return true;
             });
-            if (!saved)
+            if (saved is null) return;
+            if (saved == false)
             {
                 if (epoch != _recordingEpoch) return;
                 PauseForFailure("새 장면을 저장할 용량이 부족합니다.", "quota_reached");

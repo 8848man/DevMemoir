@@ -7,7 +7,7 @@
 - WPF/.NET 10 앱, 기록 시작·일시정지·종료와 첫 동의, 기록 의사 재시작 후 유지. 첫 실행은 Off.
 - Windows Graphics Capture의 창별 프레임을 PNG로 인코딩. 모니터 전체 자동 캡처는 사용하지 않음.
 - 활성 창 변경, 마우스 클릭 뒤 변화, 마지막 입력 뒤 정지, 30초 유휴 확인으로 캡처 후보 생성. 클릭 감지 저수준 훅은 별도 메시지 스레드에서 실행하고 UI에는 후보만 전달한다. 마우스 좌표·키 값·클립보드 내용은 수집하지 않음.
-- 사용자가 지정한 실행 파일·창 제목 수동 제외, 저장 직전 재확인, 중단 중 도착한 프레임 폐기.
+- 사용자가 지정한 실행 파일·창 제목 수동 제외, 저장 직전 같은 전경 창의 현재 제목·프로세스 재확인, 중단 중 도착한 프레임 폐기. 창 제목은 대소문자 무시 부분 일치로 판정한다.
 - SQLite WAL/FULL 메타데이터, 픽셀 해시 기반 동일 원본 공유와 별도 발생 시각, 임시 파일 기록·flush·이동·DB 트랜잭션, 시작 시 고아/누락 파일 처리.
 - 타임라인·장면 상세·캡션·선택 순서, 명시적 이미지/캡션 클립보드 복사, PNG+manifest 자료 폴더 내보내기.
 - 내보내기 manifest는 `devmemoir-v2`이며 이미지 저장 키를 `payloadKey`로 기록한다. 앱 실행 파일 이름은 기본 제외하고 내보내기 옵션에서 선택했을 때만 기록한다.
@@ -49,7 +49,7 @@
 1. .NET 10 SDK가 설치된 Windows의 저장소 루트에서 `dotnet build DevMemoir.sln`을 실행한다.
 2. Debug 빌드는 `src/DevMemoir.App/bin/Debug/net10.0-windows10.0.26100.0/DevMemoir.App.exe`에 있다. 실행 폴더가 필요하면 `dotnet publish src/DevMemoir.App/DevMemoir.App.csproj -c Release -r win-x64 --self-contained false -o out/win-x64`로 프레임워크 종속 폴더를 만든다. `out/`은 `.gitignore` 대상의 로컬 산출물이다. 위 기록의 `out/win-x64-updated`·`-responsive`·`-content-detail`은 실행 중인 앱을 덮어쓰지 않으려고 쓴 임시 게시 폴더이며 저장소에는 없다.
 3. 처음에는 기록이 Off다. 시작 버튼을 눌러 활성 창 기록 범위를 확인하고 허용한다.
-4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-capture`, `--self-test-mouse-hook` 중 하나를 붙여 실행한다. 종료 코드 0이면 통과다. 저장·UI·캡처 점검은 임시 폴더를 쓰고 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`)에 남는다. 마우스 훅 점검은 별도 스레드에서 훅을 두 번 시작·종료하고 입력이나 화면을 기록하지 않는다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
+4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-capture`, `--self-test-mouse-hook`, `--self-test-exclusion` 중 하나를 붙여 실행한다. 종료 코드 0이면 통과다. 저장·UI·캡처 점검은 임시 폴더를 쓰고 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`)에 남는다. 마우스 훅 점검은 별도 스레드에서 훅을 두 번 시작·종료하고 입력이나 화면을 기록하지 않는다. 제외 점검은 합성 창 메타데이터만 사용한다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
 
 현재 대상 프레임워크는 Windows SDK 26100이며 이 환경의 Windows 11에서 자체 검증했다. 배포 대상 Windows 버전은 M0 호환성 시험 뒤 확정한다.
 
@@ -96,3 +96,8 @@
 
 - `WH_MOUSE_LL`의 설치·메시지 루프·해제를 전용 백그라운드 스레드로 옮겼다. 콜백은 현재 전경 창 핸들과 클릭 시각만 UI에 비동기로 전달하며, 마우스 좌표·키 값·클립보드는 저장하지 않는다. 기록을 멈추거나 창을 닫으면 훅 스레드를 종료한다.
 - `dotnet build DevMemoir.sln -c Debug --no-restore` 성공(경고 0·오류 0), `--self-test-mouse-hook`(다른 스레드에서 훅 설치·종료 2회), `--self-test-store`, `--self-test-ui` 모두 종료 코드 0. 실제 기록 중 클릭 반응과 다른 앱의 마우스 지연은 현장 측정 전이며 M0-G02는 완료하지 않았다.
+
+## 2026-11-29 P1-2·P1-3 창 제외
+
+- 사용자 결정 A안에 따라 창 제목 제외를 대소문자 무시 부분 일치로 바꾸고 설정 화면에 규칙을 표시했다. 캡처 후보의 제목·프로세스와 저장 직전에 다시 읽은 같은 전경 창의 제목·프로세스 중 하나라도 제외되면 프레임을 버린다. 전경 창이 바뀌거나 읽을 수 없어도 버린다. 저장되는 제목·프로세스는 저장 직전 값이다.
+- `dotnet build DevMemoir.sln -c Debug --no-restore` 성공(경고 0·오류 0), `--self-test-exclusion`과 `--self-test-store` 종료 코드 0. 제외 자체 점검은 합성 제목·프로세스·핸들만 다루며, 실제 앱에서 제목 변화 중 캡처·내보내기 결과는 아직 수동 확인 전이다. M0-G01 및 M1-04의 현장 검증은 완료하지 않았다.
