@@ -1,0 +1,2 @@
+# Normalize text as LF in Git and in the working tree.
+* text=auto eol=lf
