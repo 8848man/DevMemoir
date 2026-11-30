@@ -12,7 +12,7 @@
 | [SDD 작업 절차](sdd/workflow.md) | 명세→설계→작업→검증의 변경 절차 | 초안 | 개발 운영 방식 변경 |
 | [요구사항 추적표](sdd/traceability.md) | 요구사항 ID별 설계·작업·검증 증거·상태 | 계획 | 각 기능 작업과 검증 |
 | [MCP 연동 설계 v0.1](integrations/mcp-design-v0.1.md) | 볼트 사서·조율자와의 개발용 연동, 제품 데이터 노출 경계 | 제안 | MCP 구현·계약 변경 |
-| [`capture-bundle` 계약 초안 v0.1](integrations/capture-bundle-contract-v0.1.md) | 다른 도구로 넘기는 자료 묶음 manifest 형식(`devmemoir-v2` 확장), 공개 등급·저장소 정보 경계, 남은 결정 | 제안·미구현 | 계약 결정·PostGen 가져오기 설계·구현 |
+| [`capture-bundle` 계약 초안 v0.1](integrations/capture-bundle-contract-v0.1.md) | 다른 도구로 넘기는 자료 묶음 manifest 형식(`devmemoir-v2` 확장), 공개 등급·저장소 정보 경계, 결정 D1–D7 | 결정 확정(2026-11-30)·미구현 | PostGen 가져오기 설계·구현 |
 | [MVP 착수 전 설계 검토](reviews/pre-mvp-design-review-2026-11-28.md) | M0·M1 진입 게이트와 열린 위험 | 검토 의견 | 위험 해소·재검토 |
 | [구현 상태와 검증 기록](implementation-status-2026-11-28.md) | 실제 코드 범위·검증 결과·남은 게이트 | 진행 중 | 구현·실험·검증 변경 |
 | [M1 첫 가치 검증 시나리오](reviews/m1-value-test-scenario.md) | 실제 개발 세션부터 콘텐츠 초안까지의 시험 절차·기록·판정 | 실행 대기 | 첫 사용자 시험과 결과 반영 |
