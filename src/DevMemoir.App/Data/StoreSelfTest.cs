@@ -45,6 +45,12 @@ internal static class StoreSelfTest
             var third = store.SaveCapture(session, window, "idle", png);
             Require(first.NewPayload && !second.NewPayload && !third.NewPayload, "Identical pixels must share one payload");
             Require(store.ListCaptures().Count == 3, "Each occurrence must be retained");
+        Require(store.CountCapturesForSession(session) == 3, "Session count must include every occurrence");
+        var firstPage = store.ListCapturesForSessionPage(session, 2, 0);
+        var secondPage = store.ListCapturesForSessionPage(session, 2, 2);
+        Require(firstPage.Count == 2 && secondPage.Count == 1 &&
+                firstPage.Concat(secondPage).Select(row => row.Id).Distinct().Count() == 3,
+            "Paged gallery must retain all distinct occurrences");
             Require(Directory.EnumerateFiles(Path.Combine(root, "payloads"), "*.png", SearchOption.AllDirectories).Count() == 1,
                 "Only one PNG payload should exist");
             store = new AppStore(root);

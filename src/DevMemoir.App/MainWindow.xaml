@@ -194,6 +194,10 @@
                                     <TextBlock x:Name="CountText" Text="0건" Foreground="#687289" FontSize="11" Margin="0,5,0,12"/>
                                     <TextBlock x:Name="GapText" Text="" Foreground="#B45C28" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                 </StackPanel>
+                                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                                    <Button x:Name="PreviousGalleryPageButton" Content="이전 100장" Click="PreviousGalleryPageClicked" Margin="0,0,8,0"/>
+                                    <Button x:Name="NextGalleryPageButton" Content="다음 100장" Click="NextGalleryPageClicked"/>
+                                </StackPanel>
                                 <ListBox x:Name="TimelineList" SelectionChanged="TimelineSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                     <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
                                     <ListBox.ItemTemplate><DataTemplate>
