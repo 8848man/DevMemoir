@@ -14,6 +14,7 @@
 | [MCP 연동 설계 v0.1](integrations/mcp-design-v0.1.md) | 볼트 사서·조율자와의 개발용 연동, 제품 데이터 노출 경계 | 제안 | MCP 구현·계약 변경 |
 | [`capture-bundle` 계약 초안 v0.1](integrations/capture-bundle-contract-v0.1.md) | 다른 도구로 넘기는 자료 묶음 manifest 형식(`devmemoir-v2` 확장), 공개 등급·저장소 정보 경계, 남은 결정 | 제안·미구현 | 계약 결정·PostGen 가져오기 설계·구현 |
 | [MVP 착수 전 설계 검토](reviews/pre-mvp-design-review-2026-11-28.md) | M0·M1 진입 게이트와 열린 위험 | 검토 의견 | 위험 해소·재검토 |
+| [M0 Windows 캡처 실험 절차·차단 기록](reviews/m0-capture-experiment-2026-12-01.md) | M0-G01·G02 실측 행렬, 측정 양식, 2026-12-01 환경 차단 증거 | 실측 대기 | 실제 Windows 실험과 판정 |
 | [구현 상태와 검증 기록](implementation-status-2026-11-28.md) | 실제 코드 범위·검증 결과·남은 게이트 | 진행 중 | 구현·실험·검증 변경 |
 | [M1 첫 가치 검증 시나리오](reviews/m1-value-test-scenario.md) | 실제 개발 세션부터 콘텐츠 초안까지의 시험 절차·기록·판정 | 실행 대기 | 첫 사용자 시험과 결과 반영 |
 | [코드·문서 비평 2026-11-29](reviews/code-doc-critique-2026-11-29.md) | 코드·문서의 문제·근거·우선순위, 고친 항목과 사람 결정이 필요한 제안 | 검토 의견 | 제안 결정·반영 |
