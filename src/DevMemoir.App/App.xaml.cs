@@ -152,6 +152,17 @@ public partial class App : Application
     private async Task RunUiSelfTest()
     {
         var root = Path.Combine(Path.GetTempPath(), "DevMemoirUiTest-" + Guid.NewGuid().ToString("N"));
+        var emptyWindow = new MainWindow(root) { Width = 1200, Height = 800, Left = -12000, Top = -12000, ShowActivated = false };
+        try
+        {
+            emptyWindow.Show();
+            await Task.Delay(100);
+            if (emptyWindow.SessionEmptyText.Visibility != Visibility.Visible
+                || emptyWindow.ProjectEmptyText.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("첫 실행의 빈 세션·프로젝트 안내가 보이지 않습니다.");
+            SaveUiFrame(emptyWindow, "devmemoir-ui-empty.png");
+        }
+        finally { emptyWindow.Close(); }
         var store = new AppStore(root);
         var session = store.StartSession();
         var pixels = Enumerable.Repeat((byte)125, 64 * 64 * 4).ToArray();
