@@ -160,6 +160,7 @@
                                     <TextBlock Text="기록 세션" FontWeight="Bold" FontSize="16"/>
                                     <TextBlock Text="세션 카드를 선택하면 그 시간에 기록한 장면을 볼 수 있습니다." Foreground="#687289" FontSize="11" Margin="0,5,0,0"/>
                                 </StackPanel>
+                                <TextBlock x:Name="SessionEmptyText" DockPanel.Dock="Top" Text="아직 기록한 세션이 없습니다. 상단의 기록 시작을 눌러 첫 작업을 기록하세요." Foreground="#687289" TextWrapping="Wrap" Margin="3,10,0,0" Visibility="Collapsed"/>
                                 <ListBox x:Name="SessionList" SelectionChanged="SessionSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                     <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
                                     <ListBox.ItemTemplate><DataTemplate>
@@ -285,6 +286,7 @@
                                     </Border>
                                     <TextBlock Text="프로젝트" FontSize="16" FontWeight="Bold" Margin="0,0,0,12"/>
                                 </StackPanel>
+                                <TextBlock x:Name="ProjectEmptyText" DockPanel.Dock="Top" Text="아직 프로젝트가 없습니다. 위에서 프로젝트를 만들고 기록한 장면을 정리하세요." Foreground="#687289" TextWrapping="Wrap" Margin="3,3,0,0" Visibility="Collapsed"/>
                                 <ListBox x:Name="ProjectList" SelectionChanged="ProjectSelectionChanged" BorderThickness="0">
                                     <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
                                     <ListBox.ItemTemplate><DataTemplate><Border Width="285" Margin="0,0,16,16" Padding="12" Style="{StaticResource Surface}" RenderTransformOrigin="0.5,0.5">

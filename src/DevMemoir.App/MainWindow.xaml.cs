@@ -384,6 +384,7 @@ public partial class MainWindow : Window
         var currentBundleId = (BundleList.SelectedItem as CaptureRow)?.Id;
         _refreshing = true;
         var sessions = _store.ListSessions();
+        SessionEmptyText.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _selectedSessionId ??= _sessionId ?? sessions.FirstOrDefault()?.Id;
         SessionList.ItemsSource = sessions;
         var selectedSession = sessions.FirstOrDefault(s => s.Id == _selectedSessionId);
@@ -403,6 +404,7 @@ public partial class MainWindow : Window
         if (currentId is not null) TimelineList.SelectedItem = visible.FirstOrDefault(row => row.Id == currentId);
         var projects = _store.ListProjects();
         var projectCards = _store.ListProjectCards();
+        ProjectEmptyText.Visibility = projectCards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _selectedProjectId ??= projects.FirstOrDefault()?.Id;
         ProjectList.ItemsSource = projectCards;
         ProjectList.SelectedItem = null;
