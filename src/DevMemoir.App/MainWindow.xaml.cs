@@ -52,6 +52,8 @@ public partial class MainWindow : Window
     private int _recordingEpoch;
     private bool _loading;
     private bool _captureViewDirty;
+    private const int GalleryPageSize = 100;
+    private int _galleryPage;
 
     public MainWindow(string? dataRoot = null)
     {
@@ -201,7 +203,7 @@ public partial class MainWindow : Window
 
     private async void Tick(object? sender, EventArgs e)
     {
-        if (_capturing || _sessionId is null) return;
+        if (_sessionId is null) return;
         var window = ForegroundWindow.Current();
         if (window is null || window.ProcessName.Equals(OwnProcessName, StringComparison.OrdinalIgnoreCase))
         {
@@ -243,6 +245,12 @@ public partial class MainWindow : Window
         if (trigger is null && idle >= TimeSpan.FromSeconds(30) && now - _lastCaptureAt >= TimeSpan.FromSeconds(30))
             trigger = "유휴 확인";
         if (trigger is null) return;
+        if (_capturing)
+        {
+            _store.RecordGap(_sessionId, "capture_busy: " + trigger);
+            GapText.Text = "최근 기록 공백: " + DateTime.Now.ToString("g") + " · 캡처 처리 중 후보 누락 (" + trigger + ")";
+            return;
+        }
         var task = CaptureAsync(window, trigger);
         _captureTask = task;
         try { await task; }
@@ -393,11 +401,16 @@ public partial class MainWindow : Window
         SessionTimeText.Text = selectedSession?.TimeRange ?? "";
         SessionTitleEdit.Text = selectedSession?.DisplayTitle ?? "";
         DeleteSessionButton.IsEnabled = selectedSession is not null && selectedSession.Id != _sessionId;
-        _rows = _selectedSessionId is string sid ? _store.ListCapturesForSession(sid) : [];
+        var totalCaptures = _selectedSessionId is string selectedSid ? _store.CountCapturesForSession(selectedSid) : 0;
+        if (_galleryPage > 0 && _galleryPage * GalleryPageSize >= totalCaptures)
+            _galleryPage = Math.Max(0, (totalCaptures - 1) / GalleryPageSize);
+        _rows = _selectedSessionId is string sid ? _store.ListCapturesForSessionPage(sid, GalleryPageSize, _galleryPage * GalleryPageSize) : [];
         var visible = _rows;
         TimelineList.ItemsSource = visible;
-        CountText.Text = $"{visible.Count}건 · 선택한 기록 세션";
-        HeroCount.Text = visible.Count + "장";
+        CountText.Text = $"{totalCaptures}건 · {(_rows.Count == 0 ? 0 : _galleryPage * GalleryPageSize + 1)}–{_galleryPage * GalleryPageSize + _rows.Count} 표시";
+        PreviousGalleryPageButton.IsEnabled = _galleryPage > 0;
+        NextGalleryPageButton.IsEnabled = (_galleryPage + 1) * GalleryPageSize < totalCaptures;
+        HeroCount.Text = totalCaptures + "장";
         HeroSessions.Text = sessions.Count + "개";
         var gap = _store.LatestGap();
         GapText.Text = gap is null ? "" : "최근 기록 공백: " + DateTimeOffset.Parse(gap.At).LocalDateTime.ToString("g") + " · " + gap.Reason;
@@ -448,6 +461,7 @@ public partial class MainWindow : Window
     {
         if (_refreshing || SessionList.SelectedItem is not SessionRow row) return;
         _selectedSessionId = row.Id;
+        _galleryPage = 0;
         RefreshAll();
         SessionCardsPanel.Visibility = Visibility.Collapsed;
         SessionGalleryPanel.Visibility = Visibility.Visible;
@@ -467,6 +481,19 @@ public partial class MainWindow : Window
         TimelineHeroPanel.Visibility = Visibility.Visible;
         TimelineStatsPanel.Visibility = Visibility.Visible;
         AnimateEntrance(SessionCardsPanel);
+    }
+
+    private void PreviousGalleryPageClicked(object sender, RoutedEventArgs e)
+    {
+        if (_galleryPage == 0) return;
+        _galleryPage--;
+        RefreshAll();
+    }
+
+    private void NextGalleryPageClicked(object sender, RoutedEventArgs e)
+    {
+        _galleryPage++;
+        RefreshAll();
     }
 
     private void SaveSessionTitleClicked(object sender, RoutedEventArgs e)

@@ -5,13 +5,13 @@
 | ID | 단계 | 설계 위치 | 검증 증거로 남길 것 | 상태 |
 |---|---|---|---|---|
 | M0-G01 | M0 | [구현 설계 3장](../windows-implementation-v0.1.md#3-m0의-최우선-기술-게이트), [실험 절차·차단 기록](../reviews/m0-capture-experiment-2026-12-01.md) | 과거 자체 테스트 창 WGC 성공 기록은 있으나 2026-12-01 사용성 점검에서 `0x80070424`로 실패. 일반 앱·제외·OS 철회·잠금·다중 모니터·DPI 실측 필요 | 부분 구현 |
-| M0-G02 | M0 | [구현 설계 3·8장](../windows-implementation-v0.1.md), [클릭 훅 스레드](../../src/DevMemoir.App/Capture/MouseClickHook.cs), [실험 절차·차단 기록](../reviews/m0-capture-experiment-2026-12-01.md) | 촬영·해시·저장 작업을 UI 밖으로 이동하고 클릭 훅을 전용 메시지 스레드로 분리. 2026-12-01 이 worktree의 NuGet 복원 실패로 실측 불가. 실제 개발 세션의 저장량·CPU·후보 누락·마우스 지연 측정 필요 | 부분 구현 |
+| M0-G02 | M0 | [구현 설계 3·8장](../windows-implementation-v0.1.md), [클릭 훅 스레드](../../src/DevMemoir.App/Capture/MouseClickHook.cs), [실험 절차·차단 기록](../reviews/m0-capture-experiment-2026-12-01.md) | 촬영·해시·저장 작업을 UI 밖으로 이동하고 클릭 훅을 전용 메시지 스레드로 분리. 겹친 후보의 사유·시각 기록과 페이지 조회 자체 점검은 [구현 상태 기록](../implementation-status-2026-11-28.md)에 기록. 2026-12-01 이 worktree의 NuGet 복원 실패로 실측 불가. 실제 개발 세션의 저장량·CPU·후보 누락·마우스 지연 측정 필요 | 부분 구현 |
 | M0-G03 | M0 | [공개 기준 조사](../research/screenpipe-baseline-2026-11-28.md) | 기준 App v2.7.175·태그 커밋 `22cd331`·기준 시점 라이선스(2026-12-01 `gh`로 재확인). 공개 기능군 25행의 구분·단계·검증 방법·완료 기준과 M1/M2 ID 연결. 보류 항목 범위는 사람 결정 대기 | 검증됨 |
 | M1-01 | M1 | [구현 설계 2·4장](../windows-implementation-v0.1.md) | 세션 시작·일시정지·재개·종료 후 상태·타임라인 현장 확인 | 구현됨 |
-| M1-02 | M1 | [구현 설계 4·5장](../windows-implementation-v0.1.md) | 전환·클릭 변화·입력 정지·유휴 캡처의 트리거·시각 현장 기록 | 부분 구현 |
+| M1-02 | M1 | [구현 설계 4·5장](../windows-implementation-v0.1.md) | 겹친 후보는 `capture_busy` 공백으로 기록하도록 구현. 전환·클릭 변화·입력 정지·유휴 캡처의 트리거·시각 현장 기록 필요 | 부분 구현 |
 | M1-03 | M1 | [구현 설계 5·6장](../windows-implementation-v0.1.md) | 합성 이미지 3발생/1페이로드·재시작 유지 통과, 실제 화면 반복 확인 필요 | 구현됨 |
 | M1-04 | M1 | [구현 설계 3·7장](../windows-implementation-v0.1.md), [제외 판정](../../src/DevMemoir.App/Capture/CaptureExclusion.cs) | 세션 삭제 자체 점검 통과. 2026-11-29 제목 부분 일치·대소문자 무시, 후보/현재 값의 제외, 전경 창 변경 폐기를 `--self-test-exclusion`로 점검. 실제 UI·캡처·내보내기 확인 필요 | 구현됨 |
-| M1-05 | M1 | [관계 흐름](../ux/project-content-relations-v0.1.md) · [콘텐츠 계층 구현](../../src/DevMemoir.App/Data/ContentCatalog.cs) | 세션 카드→장면 갤러리, 프로젝트→콘텐츠 전용 상세→프로젝트 왕복, 장면 관계·캡션 자체 UI 점검 통과. 종료 대화상자와 실제 사용 UI 확인 필요 | 구현됨 |
+| M1-05 | M1 | [관계 흐름](../ux/project-content-relations-v0.1.md) · [콘텐츠 계층 구현](../../src/DevMemoir.App/Data/ContentCatalog.cs) | 세션 카드→장면 갤러리, 프로젝트→콘텐츠 전용 상세→프로젝트 왕복, 장면 관계·캡션 자체 UI 점검 통과. 세션 갤러리 100장 페이지 조회는 저장 자체 점검 통과. 종료 대화상자와 실제 사용 UI·대량 자료 성능 확인 필요 | 구현됨 |
 | M1-06 | M1 | [구현 설계 9장](../windows-implementation-v0.1.md) | `devmemoir-v2`·`payloadKey`·`appName` 기본 제외/선택 포함 저장 자체 점검 통과(2026-11-29). 실제 편집기 붙여넣기·콘텐츠 한 편 제작 필요 | 구현됨 |
 | M1-07 | M1 | [구현 설계 8장](../windows-implementation-v0.1.md) | T 초과 정리 합성 검증. H 도달 현장 확인·기본값 실측 필요 | 구현됨 |
 | M1-08 | M1 | [구현 설계 7장](../windows-implementation-v0.1.md) | 기본 Off, M1 앱에서 원격 AI 전송 없음 확인 | 구현됨 |

@@ -224,7 +224,22 @@ internal sealed partial class AppStore
 
     public List<CaptureRow> ListCapturesForSession(string sessionId) => QueryCaptures(false, sessionId);
 
-    private List<CaptureRow> QueryCaptures(bool selectedOnly, string? sessionId = null)
+    public List<CaptureRow> ListCapturesForSessionPage(string sessionId, int limit, int offset)
+    {
+        if (limit <= 0 || offset < 0) throw new ArgumentOutOfRangeException(nameof(limit));
+        return QueryCaptures(false, sessionId, limit, offset);
+    }
+
+    public int CountCapturesForSession(string sessionId)
+    {
+        using var db = Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM captures WHERE session_id=$session";
+        command.Parameters.AddWithValue("$session", sessionId);
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
+    private List<CaptureRow> QueryCaptures(bool selectedOnly, string? sessionId = null, int? limit = null, int offset = 0)
     {
         using var db = Open();
         using var command = db.CreateCommand();
@@ -235,9 +250,15 @@ internal sealed partial class AppStore
             """ + (selectedOnly
                 ? " WHERE c.selected_order IS NOT NULL ORDER BY c.selected_order"
                 : sessionId is not null
-                    ? " WHERE c.session_id=$session ORDER BY c.captured_at DESC, c.id DESC"
+                    ? " WHERE c.session_id=$session ORDER BY c.captured_at DESC, c.id DESC" +
+                      (limit is null ? "" : " LIMIT $limit OFFSET $offset")
                     : " ORDER BY c.captured_at DESC, c.id DESC LIMIT 1000");
         if (sessionId is not null) command.Parameters.AddWithValue("$session", sessionId);
+        if (limit is not null)
+        {
+            command.Parameters.AddWithValue("$limit", limit.Value);
+            command.Parameters.AddWithValue("$offset", offset);
+        }
         return ReadCaptureRows(command);
     }
 
