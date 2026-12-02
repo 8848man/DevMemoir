@@ -128,7 +128,7 @@ DevMemoir-export-<timestamp>/
 
 `manifest.json`은 `devmemoir-v2` 형식 버전, 프로젝트·콘텐츠 제목, 내보낸 시각, 각 항목의 순서(`order`)·파일명(`file`)·장면 ID(`id`)·캡션(`caption`)·캡처 시각(`capturedAt`)·트리거(`trigger`)·세션 참조(`sessionId`)·이미지 저장 키(`payloadKey`)를 포함한다. `payloadKey`는 원본 픽셀의 단독 해시가 아니라 `{너비}x{높이}-{픽셀 해시}` 형태의 저장 키다. 앱 실행 파일 이름(`appName`)은 기본 제외하고 내보내기 시 명시적으로 선택한 경우에만 항목에 넣는다. 창 제목은 넣지 않는다. 동일한 이미지 페이로드를 서로 다른 시각에 선택한 경우 manifest에는 두 항목을 남긴다. 현재 순번별 PNG를 각각 복사한다. 내보내기는 임시 디렉터리에서 완성한 뒤 최종 경로로 옮겨 부분 결과를 피한다.
 
-다른 도구(PostGen 등)로 넘기는 묶음 형식은 이 manifest를 넓힌 [`capture-bundle` 계약 초안](integrations/capture-bundle-contract-v0.1.md)에서 제안한다. 미구현이며 현재 내보내기는 `devmemoir-v2` 그대로다.
+다른 도구(PostGen 등)로 넘기는 묶음 형식은 이 manifest를 넓힌 [`capture-bundle` 계약 v0.1](integrations/capture-bundle-contract-v0.1.md)에서 정한다(결정 D1–D7 확정 2026-11-30: 저장소 정보 `source`는 기본 제외·옵션 선택 시 포함, 구현은 PostGen 가져오기 설계와 함께). 미구현이며 현재 내보내기는 `devmemoir-v2` 그대로다.
 
 Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats)를 기준으로 구현하고, 블로그 편집기에서 실제 붙여넣기 결과를 M1 수용 시험에 포함한다. 영상 렌더러의 라이선스·배포 방식과 출력 품질은 M3 착수 전에 결정한다.
 
