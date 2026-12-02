@@ -23,6 +23,7 @@
 | M2-03 | M2 | [구현 설계 5·6장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | 유사 원본 각각 보존·대표 장면에서 개별 시각 펼침 | 계획 |
 | M2-04 | M2 | [구현 설계 4장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | n회 알림 뒤 계속/일시정지, 기존 발생 기록 보존 | 계획 |
 | M3-01 | M3 | [구현 설계 9장](../windows-implementation-v0.1.md) | 순서·길이·비율·자막·효과가 반영된 MP4 재생, 정지 장면 출처 안내 | 계획 |
+| M4-01 | M4 | [계약 설계안](../integrations/dev-event-contract-design-2026-12-02.md), [구현 설계 6장](../windows-implementation-v0.1.md), `DevEventStore`, `DevEventPipeServer`, `DevMemoir.EventCli` | 2026-12-02 Debug 빌드 경고 0·오류 0, 합성 `--self-test-store`·`--self-test-event-pipe` 종료 0, 앱 종료 때 CLI 종료 3. 실제 세션 2회·일시정지/제외·사용자 링크 확인·자동 시간 링크는 미검증/미구현 | 부분 구현 |
 
 ## 증거 기록 규칙
 

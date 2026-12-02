@@ -95,6 +95,12 @@ Settings(key, value)
 - M1에서 `Project`와 프로젝트 하위 `Content`, `ContentCapture(content_id, occurrence_id, sort_order, caption)`를 추가한다. 하나의 발생을 여러 콘텐츠에서 참조하되 파일은 복제하지 않는다. M2에서는 `Task`, 관계 보정, `SimilarityGroup`·`SimilarityMember`, 날짜별 갤러리를 추가한다.
 - 캡처 파일과 DB를 함께 다루므로 트랜잭션과 시작 시 복구 절차가 필요하다. [Microsoft.Data.Sqlite 트랜잭션](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions)과 [SQLite WAL](https://www.sqlite.org/wal.html)을 참고하되 실제 모드는 로컬 저장소 성능 테스트로 선택한다.
 
+### M4 개발 사건 기록 내부 실험
+
+`dev_events`는 세션 하나가 소유하고, `dev_event_entries`는 사건이 소유하는 덧붙이기 전용 타임라인이다. 각 항목에 `assertion`(`observed`·`user_confirmed`·`hypothesis`)과 `author`를 분리한다. `dev_event_evidence`는 장면·공백·실행 결과·커밋 해시를 복사하지 않고 참조한다. 에이전트 링크는 `suggested`, 직접 보고한 실행 결과의 자기 링크만 `confirmed`다. `run_results`는 사건이 소유한다. 로그 구간·지표·AI 요약은 이 실험에 포함하지 않는다.
+
+앱의 현재 사용자 전용 명명 파이프에만 `devmemoir-event`가 연결한다. 쓰기 명령은 사건 열기·항목 추가·결과 보고·링크 제안 네 가지다. 앱이 꺼져 있거나 기록이 멈춤·일시정지이면 실패 코드로 종료하고 큐나 DB 직접 쓰기는 없다. 저장은 UI 스레드 밖에서 기존 WAL·`synchronous=FULL` 연결을 이용한다. 장면 또는 세션 삭제 시 다른 사건의 증거 링크를 끊고 `evidence_missing` 항목을 남긴다. 세션 소유 사건은 같은 삭제 트랜잭션에서 지운다. `capture_gaps`의 끝 시각이 아직 없으므로 구간 자동 링크 제안은 후속 작업이다.
+
 ## 7. 수동 제외와 데이터 보호
 
 - M1 수동 제외는 실행 파일 이름의 대소문자 무시 완전 일치와 창 제목 문구의 대소문자 무시 부분 일치를 사용한다. 캡처 후보와 저장 직전에 규칙을 적용한다. 저장 직전 같은 전경 창 핸들의 현재 제목·프로세스를 다시 읽고, 후보 시점 또는 저장 시점 중 하나라도 제외되면 프레임을 버린다. 저장할 때는 현재 제목·프로세스를 메타데이터에 쓴다. 창 제목 규칙은 로컬에만 두고 오류 로그·내보내기에는 기본 포함하지 않는다.

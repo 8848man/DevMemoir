@@ -23,6 +23,8 @@ public partial class MainWindow : Window
 
     private static readonly string OwnProcessName = GetOwnProcessName();
     private readonly AppStore _store;
+    private readonly DevEventPipeServer? _eventPipe;
+    private bool _eventInputPausedReported;
     private readonly WgcCapture _capturer = new();
     private readonly DispatcherTimer _timer;
     private readonly Dictionary<IntPtr, string> _lastPixels = [];
@@ -59,6 +61,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _store = new AppStore(dataRoot);
+        if (dataRoot is null) _eventPipe = new DevEventPipeServer(HandleDevEventAsync);
         _store.EndInterruptedSessions();
         _mouseHook = new MouseClickHook((window, clickedAt) =>
         {
@@ -77,6 +80,7 @@ public partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _eventPipe?.Start();
         _loading = true;
         var settings = _store.Settings;
         ExcludedAppsText.Text = string.Join(", ", settings.ExcludedProcesses ?? []);
@@ -116,6 +120,7 @@ public partial class MainWindow : Window
         _recordingEpoch++;
         _timer.Stop();
         _mouseHook.Stop();
+        _eventPipe?.Dispose();
         if (_sessionId is not null) _store.EndSession(_sessionId);
     }
 
@@ -132,6 +137,7 @@ public partial class MainWindow : Window
         }
         settings = settings with { ConsentGranted = true, RecordingEnabled = true, Paused = false };
         _store.Settings = settings;
+        _eventInputPausedReported = false;
         _recordingEpoch++;
         if (_sessionId is null)
         {
@@ -149,6 +155,7 @@ public partial class MainWindow : Window
         var settings = _store.Settings;
         if (!settings.RecordingEnabled) return;
         _store.Settings = settings with { Paused = !settings.Paused };
+        if (!_store.Settings.Paused) _eventInputPausedReported = false;
         _recordingEpoch++;
         if (_store.Settings.Paused) _timer.Stop();
         else
@@ -168,6 +175,7 @@ public partial class MainWindow : Window
         _timer.Stop();
         _recordingEpoch++;
         _store.Settings = _store.Settings with { RecordingEnabled = false, Paused = false };
+        _eventInputPausedReported = false;
         StartButton.IsEnabled = false;
         PauseButton.IsEnabled = false;
         StopButton.IsEnabled = false;
@@ -518,7 +526,8 @@ public partial class MainWindow : Window
         }
         var session = _store.ListSessions().FirstOrDefault(s => s.Id == sessionId);
         if (session is null) return;
-        var message = $"'{session.DisplayTitle}' 세션과 장면 {session.CaptureCount}장을 삭제할까요?\n\n" +
+        var eventCount = _store.CountDevEvents(sessionId);
+        var message = $"'{session.DisplayTitle}' 세션과 장면 {session.CaptureCount}장, 개발 사건 {eventCount}건을 삭제할까요?\n\n" +
             "이 장면들의 프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 발행 기록의 제목과 링크는 남습니다.";
         if (MessageBox.Show(this, message, "세션 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
@@ -533,6 +542,44 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or SqliteException)
         {
             MessageBox.Show(this, "세션 삭제에 실패했습니다: " + ex.Message);
+        }
+    }
+
+    private async Task<object> HandleDevEventAsync(DevEventRequest request)
+    {
+        var session = await Dispatcher.InvokeAsync(() =>
+        {
+            var settings = _store.Settings;
+            if (_stopping || _sessionId is null || !settings.RecordingEnabled || settings.Paused)
+            {
+                if (settings.Paused && _sessionId is not null && !_eventInputPausedReported)
+                {
+                    _store.RecordGap(_sessionId, "event_input_paused");
+                    _eventInputPausedReported = true;
+                }
+                return (string?)null;
+            }
+            return _sessionId;
+        });
+        if (session is null) return new { ok = false, error = "Recording is stopped or paused." };
+
+        return await Task.Run<object>(() => request.Command switch
+        {
+            "open" => new { ok = true, id = _store.OpenDevEvent(session, request.Title!, request.Kind!, request.Author!) },
+            "entry" => new { ok = true, id = _store.AddDevEventEntry(session, request.EventId!, request.EntryType!,
+                request.Assertion!, request.Author!, request.Body!, request.Outcome) },
+            "result" => new { ok = true, id = _store.ReportDevRun(session, request.EventId!, request.Kind!,
+                request.Label!, request.Outcome!, request.Author!, DateTimeOffset.Parse(request.StartedAt!),
+                DateTimeOffset.Parse(request.EndedAt!), request.Passed, request.Failed, request.Skipped, request.VcsRef) },
+            "link" => SuggestLink(),
+            _ => throw new ArgumentException("Unknown command.")
+        });
+
+        object SuggestLink()
+        {
+            _store.SuggestDevEvidence(session, request.EventId!, request.EvidenceKind!, request.EvidenceId!,
+                request.Role!, request.Author!);
+            return new { ok = true };
         }
     }
 

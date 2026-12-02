@@ -30,6 +30,12 @@ public partial class App : Application
             catch { Shutdown(1); }
             return;
         }
+        if (e.Args.Contains("--self-test-event-pipe"))
+        {
+            try { await DevEventPipeSelfTest.RunAsync(); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
         if (e.Args.Contains("--self-test-ui"))
         {
             await RunUiSelfTest();
