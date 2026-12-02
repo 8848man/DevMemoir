@@ -187,6 +187,7 @@ internal static class StoreSelfTest
             Require(!File.Exists(uniquePath), "A unique scene image must be removed");
             Require(File.Exists(sharedPath), "An image shared with another session must remain");
             Require(store.ListPublications().Count == publicationsBeforeDelete, "Published titles and links must remain");
+            TestDevEvents(store, root, window);
             File.WriteAllText(resultPath, JsonSerializer.Serialize(new
             {
                 success = true, duplicateOccurrences = 3, sharedPayloads = 1,
@@ -196,7 +197,7 @@ internal static class StoreSelfTest
                 legacyBundleMigrated = true, crossContentReferenceAndCaptions = true,
                 draftContentProtectedOriginal = true, projectRelations = true,
                 projectOnlyGallery = true, sessionProjectAssignment = true, projectSceneRelations = true,
-                sessionDeletionKeepsSharedPayload = true
+                sessionDeletionKeepsSharedPayload = true, devEventDeletionPropagation = true
             }));
         }
         catch (Exception ex)
@@ -209,5 +210,88 @@ internal static class StoreSelfTest
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void TestDevEvents(AppStore store, string root, WindowInfo window)
+    {
+        const string author = "agent:codex";
+        var owner = store.StartSession();
+        var other = store.StartSession();
+        var scene = store.SaveCapture(other, window, "test", Png(31));
+        var sharedDeletionScene = store.SaveCapture(other, window, "test", Png(32));
+        var first = store.OpenDevEvent(owner, "Synthetic incident", "problem", author);
+        var second = store.OpenDevEvent(other, "Second incident", "change", author);
+        var note = store.AddDevEventEntry(owner, first, "hypothesis", "hypothesis", author, "Cache may be stale");
+        Require(note > 0, "Timeline entry must be stored");
+        try
+        {
+            store.AddDevEventEntry(owner, first, "verification", "user_confirmed", author, "Fixed", "pass");
+            throw new InvalidOperationException("Agent was allowed to claim user confirmation.");
+        }
+        catch (ArgumentException) { }
+        store.SuggestDevEvidence(owner, first, "capture", scene.Id.ToString(), "before", author);
+        store.SuggestDevEvidence(other, second, "capture", scene.Id.ToString(), "context", author);
+        store.SuggestDevEvidence(owner, first, "capture", sharedDeletionScene.Id.ToString(), "before", author);
+        store.SuggestDevEvidence(other, second, "capture", sharedDeletionScene.Id.ToString(), "context", author);
+        var content = store.AddContent(store.AddProject("Event deletion test"), "Synthetic content");
+        store.AddCaptureToContent(content, sharedDeletionScene.Id);
+        store.DeleteCapture(sharedDeletionScene.Id);
+        Require(store.ListContentCaptures(content).Count == 0, "Deleted scene must leave content.");
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = Path.Combine(root, "devmemoir.db") }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM dev_event_entries WHERE entry_type='evidence_missing'";
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 2,
+                "Deleting a scene linked to two events must leave two missing evidence entries.");
+        }
+        var run = store.ReportDevRun(owner, first, "test", "Synthetic test", "pass", author,
+            DateTimeOffset.UtcNow.AddSeconds(-2), DateTimeOffset.UtcNow, 1, 0, 0, null);
+        store.SuggestDevEvidence(other, second, "run_result", run.ToString(), "context", author);
+        store.AddPublication("Expired event scene", null, null,
+            DateOnly.FromDateTime(DateTime.Today.AddDays(-40)), [scene.Id]);
+        Require(store.CleanupExpired(1) >= 1, "Published event scene must be eligible for payload cleanup.");
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = Path.Combine(root, "devmemoir.db") }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM dev_event_evidence WHERE evidence_kind='capture' AND evidence_id='" + scene.Id + "'";
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 2,
+                "Payload cleanup must preserve occurrence evidence links.");
+        }
+        Require(store.CountDevEvents(owner) == 1 && store.CountDevEvents(other) == 1,
+            "Both sessions must own one event.");
+        store.DeleteSession(owner);
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = Path.Combine(root, "devmemoir.db") }.ToString()))
+        {
+            db.Open();
+            long Count(string sql)
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = sql;
+                return Convert.ToInt64(command.ExecuteScalar());
+            }
+            Require(Count("SELECT COUNT(*) FROM dev_events") == 1, "Owned event must be deleted with session.");
+            Require(Count("SELECT COUNT(*) FROM run_results") == 0, "Owned result must be deleted with event.");
+            Require(Count("SELECT COUNT(*) FROM dev_event_evidence WHERE evidence_kind='run_result'") == 0,
+                "Other event must lose deleted result link.");
+            Require(Count("SELECT COUNT(*) FROM captures WHERE id=" + scene.Id) == 1,
+                "Other session's scene must remain.");
+        }
+        store.DeleteCapture(scene.Id);
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = Path.Combine(root, "devmemoir.db") }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM dev_event_evidence WHERE evidence_kind='capture'";
+            Require(Convert.ToInt32(command.ExecuteScalar()) == 0, "Deleted scene links must be removed.");
+            command.CommandText = "SELECT COUNT(*) FROM dev_event_entries WHERE entry_type='evidence_missing'";
+            Require(Convert.ToInt32(command.ExecuteScalar()) >= 2, "Deleted evidence must leave missing evidence notes.");
+        }
+        store.DeleteSession(other);
     }
 }
