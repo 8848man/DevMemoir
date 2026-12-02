@@ -1,6 +1,6 @@
 # DevMemoir 요구사항 추적표
 
-상태: 2026-11-29까지의 첫 구현 후보와 자체 점검 반영 · 요구사항의 원본은 [제품 명세 v0.3](../product-spec-v0.3.md)이다. [구현·검증 기록](../implementation-status-2026-11-28.md)은 자체 테스트와 남은 실제 사용 시험을 구분한다.
+상태: 2026-11-29까지의 첫 구현 후보와 자체 점검 반영, 2026-12-02 M4 개발 사건 기록 요구사항(M4-01–M4-07) 행 추가 · 요구사항의 원본은 [제품 명세 v0.3](../product-spec-v0.3.md)이다. [구현·검증 기록](../implementation-status-2026-11-28.md)은 자체 테스트와 남은 실제 사용 시험을 구분한다.
 
 | ID | 단계 | 설계 위치 | 검증 증거로 남길 것 | 상태 |
 |---|---|---|---|---|
@@ -23,6 +23,13 @@
 | M2-03 | M2 | [구현 설계 5·6장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | 유사 원본 각각 보존·대표 장면에서 개별 시각 펼침 | 계획 |
 | M2-04 | M2 | [구현 설계 4장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | n회 알림 뒤 계속/일시정지, 기존 발생 기록 보존 | 계획 |
 | M3-01 | M3 | [구현 설계 9장](../windows-implementation-v0.1.md) | 순서·길이·비율·자막·효과가 반영된 MP4 재생, 정지 장면 출처 안내 | 계획 |
+| M4-01 | M4 | [구현 설계 6.1절](../windows-implementation-v0.1.md), [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 4장 | 장면 1개를 사건 2개·콘텐츠 1개에 연결해도 발생 1건·이미지 1건, 확정 증거 없는 재검증으로 `resolved_verified` 불가, 재개 뒤 항목 유지. 사건 화면 UI는 미설계. 내부 실험 1단계 대상 | 계획 |
+| M4-02 | M4 | [구현 설계 6.1.1·6.1.3](../windows-implementation-v0.1.md) | 에이전트 쓰기의 `user_confirmed` 거부, 사실·가설·작성자 구분 표시. 내부 실험 1단계 대상 | 설계됨 |
+| M4-03 | M4 | [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 3.1·3.2장, [구현 설계 6.1.2](../windows-implementation-v0.1.md) | 앱 종료 시 `devmemoir-event` 실패 코드·DB 변화 0건·대기열 파일 0건, 일시정지 중 거부·`event_input_paused` 공백 1건, 명령줄·출력 전문 미저장, 읽기 명령 없음. 내부 실험 1단계 대상 | 설계됨 |
+| M4-04 | M4 | [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 4장 | 규칙·에이전트 링크의 `suggested` 표시와 사용자 확정, 사건 기간의 공백·일시정지·삭제 증거 표시(`capture_gaps` 끝 시각 없음 — 구현 설계 6.1.2). 내부 실험 1단계 대상 | 계획 |
+| M4-05 | M4 | [구현 설계 7.1절](../windows-implementation-v0.1.md) | 7.1.3 `--self-test-store` 합성 점검(장면 삭제·사건 삭제·세션 삭제(D2 함께 삭제)·`missing_payload` 링크 유지·일시정지 거부·앱 종료 시 CLI 실패), 세션 삭제 확인 창 건수 | 설계됨 |
+| M4-06 | M4 | [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 3.2·3.3장, [구현 설계 6.1.2](../windows-implementation-v0.1.md) | 기본 설정에서 로그 구간 0건(D3), 합성 비밀값 가림(`r1`), 제외 문구 구간 폐기와 `evidence_missing` 표시. 내부 실험 2단계에서 가림 누락 수 기록 | 설계됨 |
+| M4-07 | M4 | [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 4장 규칙 4·5, [구현 설계 6.1.2](../windows-implementation-v0.1.md) | 다섯 조건이 같을 때만 비교 표시, `devmemoir_self`와 `target_app` 분리. 내부 실험 2단계 대상 | 계획 |
 
 ## 증거 기록 규칙
 
