@@ -548,19 +548,7 @@ public partial class MainWindow : Window
     private async Task<object> HandleDevEventAsync(DevEventRequest request)
     {
         var session = await Dispatcher.InvokeAsync(() =>
-        {
-            var settings = _store.Settings;
-            if (_stopping || _sessionId is null || !settings.RecordingEnabled || settings.Paused)
-            {
-                if (settings.Paused && _sessionId is not null && !_eventInputPausedReported)
-                {
-                    _store.RecordGap(_sessionId, "event_input_paused");
-                    _eventInputPausedReported = true;
-                }
-                return (string?)null;
-            }
-            return _sessionId;
-        });
+            DevEventInputGate.AcceptedSession(_store, _sessionId, _stopping, ref _eventInputPausedReported));
         if (session is null) return new { ok = false, error = "Recording is stopped or paused." };
 
         return await Task.Run<object>(() => request.Command switch
