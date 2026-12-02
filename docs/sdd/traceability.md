@@ -4,8 +4,8 @@
 
 | ID | 단계 | 설계 위치 | 검증 증거로 남길 것 | 상태 |
 |---|---|---|---|---|
-| M0-G01 | M0 | [구현 설계 3장](../windows-implementation-v0.1.md#3-m0의-최우선-기술-게이트) | 자체 테스트 창 WGC 성공. 일반 앱·제외·OS 철회·대체 흐름 기록 필요 | 부분 구현 |
-| M0-G02 | M0 | [구현 설계 3·8장](../windows-implementation-v0.1.md), [클릭 훅 스레드](../../src/DevMemoir.App/Capture/MouseClickHook.cs) | 촬영·해시·저장 작업을 UI 밖으로 이동하고 클릭 훅을 전용 메시지 스레드로 분리. 빌드·기존 자체 점검 결과는 [구현 상태 기록](../implementation-status-2026-11-28.md)에 기록. 실제 개발 세션의 저장량·CPU·프레임 누락·기록 중 마우스 지연 측정 필요 | 부분 구현 |
+| M0-G01 | M0 | [구현 설계 3장](../windows-implementation-v0.1.md#3-m0의-최우선-기술-게이트), [실험 절차·차단 기록](../reviews/m0-capture-experiment-2026-12-01.md) | 과거 자체 테스트 창 WGC 성공 기록은 있으나 2026-12-01 사용성 점검에서 `0x80070424`로 실패. 일반 앱·제외·OS 철회·잠금·다중 모니터·DPI 실측 필요 | 부분 구현 |
+| M0-G02 | M0 | [구현 설계 3·8장](../windows-implementation-v0.1.md), [클릭 훅 스레드](../../src/DevMemoir.App/Capture/MouseClickHook.cs), [실험 절차·차단 기록](../reviews/m0-capture-experiment-2026-12-01.md) | 촬영·해시·저장 작업을 UI 밖으로 이동하고 클릭 훅을 전용 메시지 스레드로 분리. 2026-12-01 이 worktree의 NuGet 복원 실패로 실측 불가. 실제 개발 세션의 저장량·CPU·후보 누락·마우스 지연 측정 필요 | 부분 구현 |
 | M0-G03 | M0 | [공개 기준 조사](../research/screenpipe-baseline-2026-11-28.md) | 기준 App v2.7.175·태그 커밋 `22cd331`·기준 시점 라이선스(2026-12-01 `gh`로 재확인). 공개 기능군 25행의 구분·단계·검증 방법·완료 기준과 M1/M2 ID 연결. 보류 항목 범위는 사람 결정 대기 | 검증됨 |
 | M1-01 | M1 | [구현 설계 2·4장](../windows-implementation-v0.1.md) | 세션 시작·일시정지·재개·종료 후 상태·타임라인 현장 확인 | 구현됨 |
 | M1-02 | M1 | [구현 설계 4·5장](../windows-implementation-v0.1.md) | 전환·클릭 변화·입력 정지·유휴 캡처의 트리거·시각 현장 기록 | 부분 구현 |
