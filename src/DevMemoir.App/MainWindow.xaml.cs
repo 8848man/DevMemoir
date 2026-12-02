@@ -57,11 +57,12 @@ public partial class MainWindow : Window
     private const int GalleryPageSize = 100;
     private int _galleryPage;
 
-    public MainWindow(string? dataRoot = null)
+    public MainWindow(string? dataRoot = null, bool enableEventPipeForSelfTest = false)
     {
         InitializeComponent();
         _store = new AppStore(dataRoot);
-        if (dataRoot is null) _eventPipe = new DevEventPipeServer(HandleDevEventAsync);
+        if (dataRoot is null || enableEventPipeForSelfTest)
+            _eventPipe = new DevEventPipeServer(HandleDevEventAsync);
         _store.EndInterruptedSessions();
         _mouseHook = new MouseClickHook((window, clickedAt) =>
         {
@@ -99,6 +100,19 @@ public partial class MainWindow : Window
         RefreshAll();
         UpdateNavigation();
     }
+
+    // Keep the synthetic pipe check on the production request handler without starting capture.
+    internal string BeginEventPipeSelfTestSession()
+    {
+        if (_eventPipe is null || _sessionId is not null)
+            throw new InvalidOperationException("Event pipe self-test is not ready.");
+        _sessionId = _store.StartSession();
+        _store.Settings = _store.Settings with { RecordingEnabled = true, Paused = false };
+        return _sessionId;
+    }
+
+    internal void PauseEventPipeSelfTestSession() =>
+        _store.Settings = _store.Settings with { Paused = true };
 
     private void OnActivated(object sender, EventArgs e)
     {
