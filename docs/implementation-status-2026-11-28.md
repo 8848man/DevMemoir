@@ -112,3 +112,8 @@
 - `devmemoir-event` CLI는 실행 중인 앱의 현재 사용자 전용 명명 파이프로만 `open`·`entry`·`result`·`link`를 보낸다. 종료·일시정지 중 쓰기 거부, 앱이 없을 때 종료 코드 3이다. 앱 밖 대기열·DB 직접 쓰기는 없다.
 - SQLite에 세션 소유 `dev_events`, 덧붙이기 전용 `dev_event_entries`, `run_results`, 제안/확정 상태를 가진 `dev_event_evidence`를 추가했다. 장면 삭제 때 링크 제거와 `evidence_missing` 기록, 세션 삭제 때 소유 사건·결과 삭제 및 다른 사건의 링크 제거를 적용했다. 확인 창에 사건 건수를 표시한다. 로그 구간은 넣지 않았다.
 - 검증: `dotnet build DevMemoir.sln -c Debug --no-restore` 경고 0·오류 0. 합성 `--self-test-store`와 `--self-test-event-pipe` 종료 코드 0. 앱이 꺼진 상태의 CLI는 종료 코드 3. 실제 개발 세션 측정·사용자 링크 확정 UI·시간 창 규칙 링크·제외 창의 결과 제한은 아직 구현 또는 검증하지 않았다. M4-01 전체 완료로 표시하지 않는다.
+
+## 2026-12-02 일시정지 중 사건 입력 자체 점검
+
+- 명령 처리의 세션 허용 판정을 `DevEventInputGate`로 분리해 `--self-test-store`와 같은 경로를 사용한다. 합성 세션을 일시정지한 뒤 입력 2회를 거부하고 사건 0건과 `event_input_paused` 공백 정확히 1건을 SQLite에서 확인한다.
+- Debug 빌드 경고 0·오류 0, `--self-test-store` 종료 코드 0 및 결과 JSON의 `pausedDevEventInputRejected`·`eventInputPausedGapOnce` 참을 확인했다. 실제 명명 파이프를 거쳐 일시정지 상태에 명령을 보내는 통합 검증은 남아 있다.

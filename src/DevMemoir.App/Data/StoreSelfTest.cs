@@ -188,6 +188,7 @@ internal static class StoreSelfTest
             Require(File.Exists(sharedPath), "An image shared with another session must remain");
             Require(store.ListPublications().Count == publicationsBeforeDelete, "Published titles and links must remain");
             TestDevEvents(store, root, window);
+            TestPausedDevEventInput(store, root);
             File.WriteAllText(resultPath, JsonSerializer.Serialize(new
             {
                 success = true, duplicateOccurrences = 3, sharedPayloads = 1,
@@ -197,7 +198,8 @@ internal static class StoreSelfTest
                 legacyBundleMigrated = true, crossContentReferenceAndCaptions = true,
                 draftContentProtectedOriginal = true, projectRelations = true,
                 projectOnlyGallery = true, sessionProjectAssignment = true, projectSceneRelations = true,
-                sessionDeletionKeepsSharedPayload = true, devEventDeletionPropagation = true
+                sessionDeletionKeepsSharedPayload = true, devEventDeletionPropagation = true,
+                pausedDevEventInputRejected = true, eventInputPausedGapOnce = true
             }));
         }
         catch (Exception ex)
@@ -293,5 +295,30 @@ internal static class StoreSelfTest
             Require(Convert.ToInt32(command.ExecuteScalar()) >= 2, "Deleted evidence must leave missing evidence notes.");
         }
         store.DeleteSession(other);
+    }
+
+    private static void TestPausedDevEventInput(AppStore store, string root)
+    {
+        var session = store.StartSession();
+        store.Settings = store.Settings with { RecordingEnabled = true, Paused = true };
+        var pausedReported = false;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var accepted = DevEventInputGate.AcceptedSession(store, session, false, ref pausedReported);
+            Require(accepted is null, "Paused event input must be rejected before writing an event.");
+        }
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, "devmemoir.db") }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM dev_events WHERE session_id=$session";
+        command.Parameters.AddWithValue("$session", session);
+        Require(Convert.ToInt32(command.ExecuteScalar()) == 0,
+            "Rejected input must not create a development event.");
+        command.CommandText = "SELECT COUNT(*) FROM capture_gaps WHERE session_id=$session AND reason='event_input_paused'";
+        Require(Convert.ToInt32(command.ExecuteScalar()) == 1,
+            "Repeated input during one pause must record exactly one event_input_paused gap.");
+        store.Settings = store.Settings with { Paused = false };
+        store.DeleteSession(session);
     }
 }
