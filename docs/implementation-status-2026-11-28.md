@@ -117,3 +117,8 @@
 
 - 명령 처리의 세션 허용 판정을 `DevEventInputGate`로 분리해 `--self-test-store`와 같은 경로를 사용한다. 합성 세션을 일시정지한 뒤 입력 2회를 거부하고 사건 0건과 `event_input_paused` 공백 정확히 1건을 SQLite에서 확인한다.
 - Debug 빌드 경고 0·오류 0, `--self-test-store` 종료 코드 0 및 결과 JSON의 `pausedDevEventInputRejected`·`eventInputPausedGapOnce` 참을 확인했다. 실제 명명 파이프를 거쳐 일시정지 상태에 명령을 보내는 통합 검증은 남아 있다.
+
+## 2026-12-02 실제 명명 파이프 일시정지 통합 점검
+
+- `--self-test-event-pipe`가 임시 자료 폴더의 앱 창과 실제 `DevEventPipeServer`·`HandleDevEventAsync`를 사용한다. 합성 세션에서 정상 `open` 1회가 저장된 뒤, 일시정지 상태의 `open` 2회가 모두 거부되고 사건 수는 1건 그대로이며 `event_input_paused` 공백은 정확히 1건인지 SQLite에서 확인한다. 앱의 캡처 타이머는 시작하지 않고 사용자 화면·LocalAppData 자료를 사용하지 않는다.
+- `dotnet restore DevMemoir.sln`, Debug 빌드(경고 0·오류 0), `--self-test-event-pipe`와 `--self-test-store`가 종료 코드 0으로 통과했다. 이는 합성 통합 점검이며 실제 개발 세션의 조작·성능 검증은 남아 있다.
