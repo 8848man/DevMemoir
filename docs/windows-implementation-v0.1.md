@@ -226,6 +226,17 @@ resolved_* ──(같은 문제 재발: 사용자 또는 규칙)─────�
 
 이 형식은 화면 표시와 실험용 내보내기의 예시다. `capture-bundle`이나 `session-index`에 사건을 넣는 것은 제안하지 않는다(7.1.4).
 
+#### 6.1.5 첫 구현 후보(2026-12-02)와 이 계약의 차이
+
+`DevEventStore`·`DevEventPipeServer`·`DevMemoir.EventCli`가 이 계약의 일부를 구현했다. 검증 기록은 [구현 상태와 검증 기록](implementation-status-2026-11-28.md)에 있다. 아래 차이는 후속 구현에서 계약에 맞추거나, 계약을 고칠 때 함께 정한다.
+
+- 구현한 표: `dev_events`·`dev_event_entries`·`run_results`·`dev_event_evidence`. `log_excerpts`·`metric_samples`·`dev_event_summaries`는 만들지 않았다(M4-06·M4-07은 내부 실험 2단계).
+- `run_results`는 사건만 소유한다(`owner_event_id NOT NULL`). 6.1.2의 "사건 없이 들어온 결과는 세션이 소유" 경로는 아직 없다.
+- 사건은 기록 중인 세션에만 열린다. 세션 밖 사건(`session_id NULL`)을 여는 경로는 없다. `dev_events.session_id`는 `sessions` 삭제에 연쇄 삭제된다.
+- 상태는 `open` 기본값만 쓴다. 6.1.3의 닫기·재개 전이와 `resolved_verified` 조건, 사용자 확정 UI는 미구현이다.
+- 시간 창 규칙 링크는 `capture_gaps`에 끝 시각이 없어 후속 작업이다.
+- 7.1.3 자체 점검 중 일시정지 거부·`event_input_paused` 공백 1건은 코드 경로만 있고 자체 점검 항목은 아직 없다.
+
 ## 7. 수동 제외와 데이터 보호
 
 - M1 수동 제외는 실행 파일 이름의 대소문자 무시 완전 일치와 창 제목 문구의 대소문자 무시 부분 일치를 사용한다. 캡처 후보와 저장 직전에 규칙을 적용한다. 저장 직전 같은 전경 창 핸들의 현재 제목·프로세스를 다시 읽고, 후보 시점 또는 저장 시점 중 하나라도 제외되면 프레임을 버린다. 저장할 때는 현재 제목·프로세스를 메타데이터에 쓴다. 창 제목 규칙은 로컬에만 두고 오류 로그·내보내기에는 기본 포함하지 않는다.

@@ -67,6 +67,7 @@ internal sealed partial class AppStore
             PRAGMA user_version=1;
             """);
         InitializeCatalog(db);
+        InitializeDevEvents(db);
         using (var columns = db.CreateCommand())
         {
             columns.CommandText = "PRAGMA table_info(sessions)";
@@ -294,8 +295,17 @@ internal sealed partial class AppStore
     public void DeleteCapture(long captureId)
     {
         using var db = Open();
+        using var tx = db.BeginTransaction();
         var hash = Scalar(db, "SELECT payload_hash FROM captures WHERE id=$id", ("$id", captureId)) as string;
-        Execute(db, "DELETE FROM captures WHERE id=$id", ("$id", captureId));
+        UnlinkEvidence(db, tx, "capture", captureId.ToString(), "연결된 장면이 삭제됨");
+        using (var remove = db.CreateCommand())
+        {
+            remove.Transaction = tx;
+            remove.CommandText = "DELETE FROM captures WHERE id=$id";
+            remove.Parameters.AddWithValue("$id", captureId);
+            remove.ExecuteNonQuery();
+        }
+        tx.Commit();
         if (hash is not null) DeleteUnreferencedPayload(db, hash);
     }
 
@@ -325,11 +335,13 @@ internal sealed partial class AppStore
         {
             remove.Transaction = tx;
             remove.CommandText = """
+                DELETE FROM dev_events WHERE session_id=$session;
                 DELETE FROM captures WHERE session_id=$session;
                 DELETE FROM capture_gaps WHERE session_id=$session;
                 DELETE FROM sessions WHERE id=$session;
                 """;
             remove.Parameters.AddWithValue("$session", sessionId);
+            UnlinkSessionEvidence(db, tx, sessionId);
             remove.ExecuteNonQuery();
         }
         var filesToDelete = new List<string>();
