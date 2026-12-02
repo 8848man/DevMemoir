@@ -20,8 +20,8 @@
 | M1-11 | M1 | [구현 설계 6·8장](../windows-implementation-v0.1.md) | 원본 삭제 후 발행 참조 2건 유지 합성 검증, UI 검색 확인 필요 | 구현됨 |
 | M2-01 | M2 | [구현 설계 6장](../windows-implementation-v0.1.md) | 한 발생이 여러 가상 갤러리에 나타나고 파일 복제 없음 | 계획 |
 | M2-02 | M2 | [구현 설계 6장](../windows-implementation-v0.1.md) | 관계 추가·제거 후 갤러리와 내보내기 일치 | 계획 |
-| M2-03 | M2 | [구현 설계 5·6장](../windows-implementation-v0.1.md) | 유사 원본 각각 보존·대표 장면에서 개별 시각 펼침 | 계획 |
-| M2-04 | M2 | [구현 설계 4장](../windows-implementation-v0.1.md) | n회 알림 뒤 계속/일시정지, 기존 발생 기록 보존 | 계획 |
+| M2-03 | M2 | [구현 설계 5·6장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | 유사 원본 각각 보존·대표 장면에서 개별 시각 펼침 | 계획 |
+| M2-04 | M2 | [구현 설계 4장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | n회 알림 뒤 계속/일시정지, 기존 발생 기록 보존 | 계획 |
 | M3-01 | M3 | [구현 설계 9장](../windows-implementation-v0.1.md) | 순서·길이·비율·자막·효과가 반영된 MP4 재생, 정지 장면 출처 안내 | 계획 |
 
 ## 증거 기록 규칙
