@@ -114,6 +114,29 @@ similarity_members(group_id INTEGER NOT NULL REFERENCES similarity_groups(id) ON
 
 한 발생은 최대 한 묶음에만 속한다. 묶음은 파생 데이터라 `user_edited=0`이면 알고리즘·임계값이 바뀔 때 지우고 다시 만들 수 있고, 묶음 계산은 원본·발생·관계 테이블을 쓰지 않는다. 발생이 삭제되어 남은 발생이 1개 이하가 되면 묶음 행을 지우고, 대표가 사라지거나 이미지가 정리되면 이미지가 남은 가장 늦은 발생을 대표로 보여 준다. 콘텐츠·내보내기·삭제와의 관계는 [M2 설계안](ux/m2-similar-groups-repeat-alert-v0.1.md) 3.4절을 따른다.
 
+- **M3 이미지 정제 기록(M3-02–M3-04·M4-09, 2026-12-04 결정 반영, 미구현):** 정제 실행 한 번은 새 `contents` 행 하나 이상(`publication_id` 비움, 미발행 초안)과 그 `content_captures` 행, 그리고 아래 정제 기록을 **한 트랜잭션**에서 쓴다. 실패하면 아무것도 남지 않는다. 미리보기 계산은 읽기만 한다. 결과 콘텐츠 행 자체는 기존 콘텐츠 모델 그대로이며(설계안 7장 Q1 A: 작업 화면별 나누기도 묶음마다 콘텐츠 1개) 새 `구획` 개념을 두지 않는다. 상세 규칙은 [이미지 정제 명령 설계안](ux/image-refine-commands-v0.1.md) 3–6장에 있다.
+
+```sql
+refine_runs(id TEXT PRIMARY KEY,                 -- GUID
+            created_at TEXT NOT NULL,            -- UTC ISO 8601
+            input_kind TEXT NOT NULL,            -- session | selection | content | dev_event
+            input_ref TEXT NOT NULL,             -- JSON: 세션 id·시각 구간 | 콘텐츠 id | 사건 id
+            input_capture_ids TEXT NOT NULL,     -- JSON 배열: 실행 시점 입력 발생 id(시각순)
+            steps TEXT NOT NULL,                 -- JSON 배열: [{command, command_version, params}] 1–2개
+            similarity_algo_version INTEGER NULL, similarity_threshold REAL NULL, -- 유사 묶음을 쓴 경우
+            rerun_of TEXT NULL REFERENCES refine_runs(id) ON DELETE SET NULL)
+refine_run_contents(run_id TEXT NOT NULL REFERENCES refine_runs(id) ON DELETE CASCADE,
+                    content_id INTEGER NOT NULL UNIQUE REFERENCES contents(id) ON DELETE CASCADE,
+                    part_label TEXT NULL,        -- 작업 화면별 나누기의 묶음 이름, 아니면 NULL
+                    PRIMARY KEY(run_id, content_id))
+```
+
+  - 정제가 쓰지 않는 표: `captures`·`payloads`·`project_captures`·입력 콘텐츠를 포함한 다른 콘텐츠의 `content_captures`·`similarity_*`·`payload_fingerprints`·`dev_event_*`·`publications`.
+  - `steps`는 [생략 0–1개] → [묶기 0–1개] 순서로 1–2개다. 저장 전에 허용 조합인지 검사한다. 결과 콘텐츠를 다시 입력으로 쓰는 실행(Q3 A)은 `input_kind=content`와 그 콘텐츠 id를 남기는 새 실행이다.
+  - `rerun_of`는 `다시 실행`으로 만든 실행이 원래 실행을 가리킨다. 원래 실행 기록이 지워지면(7.2 규칙 1) 비운다. 설계안 5.2의 표 초안에 이 외래 키 삭제 동작만 더했다.
+  - 결정성: 같은 `input_capture_ids`·`steps`·명령 버전·유사 묶음 상태면 결과 순서가 같아야 한다. 기록된 `similarity_algo_version`·`similarity_threshold`가 현재 값과 다르면 다시 실행 미리보기에 알린다.
+  - `input_ref`·`part_label`에 창 제목이 들어갈 수 있으므로 정제 기록은 로컬에만 둔다(9장). 콘텐츠 상세의 `정제 결과` 표시·기록 요약·"실행 뒤 편집됨"은 이 두 표와 콘텐츠 `updated_at`로 계산하고 별도 열을 두지 않는다. 삭제는 7.2절.
+
 - 캡처 파일과 DB를 함께 다루므로 트랜잭션과 시작 시 복구 절차가 필요하다. [Microsoft.Data.Sqlite 트랜잭션](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions)과 [SQLite WAL](https://www.sqlite.org/wal.html)을 참고하되 실제 모드는 로컬 저장소 성능 테스트로 선택한다.
 
 ### 6.1 개발 사건 기록 데이터 계약(M4, 2026-12-02 결정 반영)
@@ -313,6 +336,17 @@ M4-05의 설계다. 설계안 5장을 이 절로 옮겼다. 6.1절의 소유 원
 
 - [`capture-bundle` 계약](integrations/capture-bundle-contract-v0.1.md)·[`session-index` 설계안](integrations/session-index-design-2026-12-01.md)에는 사건 데이터를 넣지 않는다. 사건 제목·메모·로그는 장면보다 더 민감할 수 있다. 외부 도구로 내보낼지는 D5와 함께 따로 정한다.
 - 이 계약은 M2의 유사 이미지 묶음(`SimilarityGroup`)과 독립적이다. 묶음은 장면끼리의 관계이고, 사건은 장면을 이야기 단위로 가리키는 링크다.
+- 사건 흐름 정제(M4-09)는 `dev_event_evidence`(`evidence_kind=capture`, 기본 `link_state=confirmed`)와 `dev_event_entries`를 읽기만 한다. 결과는 새 콘텐츠이므로 사건이나 증거 링크를 지워도 이미 만든 결과 콘텐츠는 그대로이고, 캡션에 복사된 항목 본문도 남는다(콘텐츠 캡션은 사용자가 편집·삭제하는 일반 콘텐츠 자료). 결과 콘텐츠를 복사·내보내기 전에 캡션을 확인하는 M1-06 흐름은 그대로다.
+
+### 7.2 이미지 정제 기록의 삭제(M3, 2026-12-04 결정 반영)
+
+정제 기록(6장 `refine_runs`·`refine_run_contents`)은 결과 콘텐츠에 붙는 메타데이터다. 원본·발생을 소유하지 않으며 미구현이다.
+
+1. **결과 콘텐츠를 지우면** `refine_run_contents` 행이 지워지고, 남은 결과 콘텐츠가 없는 `refine_runs` 행도 같은 트랜잭션에서 지운다. 그 실행을 `rerun_of`로 가리키던 기록은 비운다.
+2. **입력 장면이 나중에 삭제되면** 기존 규칙대로 결과 콘텐츠의 `content_captures`가 지워진다. `input_capture_ids`는 고치지 않고, 없는 id는 정제 기록 요약에 "삭제된 장면 n개"로 보인다. 이 목록에는 발생 id만 있고 창 제목·시각은 없다.
+3. **세션 삭제(M1-04)·정리 후보 일괄 삭제(M4-08)** 는 정제 기록을 따로 다루지 않고 위 1·2를 따른다. `input_ref`가 가리키는 세션·콘텐츠가 지워졌으면 `현재 입력으로` 다시 읽을 입력이 없으므로, 다시 실행은 기록된 입력 목록 중 남은 발생만 쓴다.
+4. **자동 용량 정리**는 정제 기록을 지우지 않는다. 결과 묶음은 미발행 콘텐츠이므로 그 장면의 원본은 M1-10에 따라 자동 삭제 후보가 아니다. 결과 콘텐츠가 발행 기록을 얻으면 일반 콘텐츠와 같은 보관 규칙을 따른다.
+5. **자체 점검(구현 시, `--self-test-refine` 제안):** 설계안 8.2 C1–C6·P1–P3·G1–G3을 합성 자료로 확인하고, 결과 콘텐츠 삭제 뒤 실행 기록 0건·다른 실행의 `rerun_of` 비움, 입력 장면 삭제 뒤 기록 유지·"삭제된 장면" 건수를 확인한다.
 
 ## 8. 용량과 보관
 
@@ -343,6 +377,8 @@ DevMemoir-export-<timestamp>/
 
 다른 도구(PostGen 등)로 넘기는 묶음 형식은 이 manifest를 넓힌 [`capture-bundle` 계약 v0.1](integrations/capture-bundle-contract-v0.1.md)에서 정한다(결정 D1–D7 확정 2026-11-30: 저장소 정보 `source`는 기본 제외·옵션 선택 시 포함, 구현은 PostGen 가져오기 설계와 함께). 미구현이며 현재 내보내기는 `devmemoir-v2` 그대로다.
 
+이미지 정제 결과 콘텐츠(M3-02)도 일반 콘텐츠와 같은 복사·내보내기 경로를 쓴다. **정제 기록은 manifest에 넣지 않는다**(2026-12-04 결정, 설계안 7장 Q5 A). `input_ref`·`part_label`에 창 제목이 들어갈 수 있고, `capture-bundle` 계약(D1–D7)을 바꾸지 않고 시작하기 위해서다. 결과 콘텐츠 제목에 앱 이름·창 제목 앞부분이 기본값으로 들어갈 수 있으므로(설계안 5.1) 사용자는 확정 전에 제목을 고칠 수 있다. 명령 이름·값을 외부로 넘길 필요가 생기면 `capture-bundle` 계약 개정으로 따로 정한다. `session-index`·로그에도 정제 기록을 넣지 않는다.
+
 Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats)를 기준으로 구현하고, 블로그 편집기에서 실제 붙여넣기 결과를 M1 수용 시험에 포함한다. 영상 렌더러의 라이선스·배포 방식과 출력 품질은 M3 착수 전에 결정한다.
 
 ## 10. 구현 순서와 검증
@@ -355,7 +391,9 @@ Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](http
 | 3 | 타임라인·상세·삭제·용량·권한 상태 | 허용 유지와 OS 철회, T 초과 시 만료 자료만 삭제, H 도달 시 경고와 일시정지 |
 | 4 | 콘텐츠 묶음·이미지 클립보드·보조 내보내기 | 실제 편집기에 이미지 붙여넣기, 이미지와 manifest로도 콘텐츠 한 편 제작 |
 | 5 | M2 관계·가상 갤러리·유사 그룹·반복 알림 | 다대다 원본 공유, 유사 원본 보존, 반복 발생 시각 보존 |
-| 6 | M4 개발 사건 기록(6.1·7.1절): 스키마·삭제 전파 → 사용자 입력·링크 제안 → 에이전트 기록 CLI·결과 보고 → 설계안 7장 내부 실험 1·2단계 | 7.1.3 자체 점검 통과, 실제 세션 2회에서 사건별 발견→시도→조치→재검증을 원본 증거와 함께 다시 엶, 원격 전송 0건 |
+| 6 | M3 이미지 정제(6장 정제 기록·7.2절): 정제 기록 표·확정 트랜잭션 → 앱 바뀔 때만·N장·작업 화면별 명령과 미리보기 패널 → M2-03 구현 뒤 반복 대표·기다린 화면 | 설계안 8.2 C1–C6·P1–P3·G1–G2 합성 자체 점검, 7.2 삭제 점검, 원격 전송 0건 |
+| 7 | M4 개발 사건 기록(6.1·7.1절): 스키마·삭제 전파 → 사용자 입력·링크 제안 → 에이전트 기록 CLI·결과 보고 → 설계안 7장 내부 실험 1·2단계 | 7.1.3 자체 점검 통과, 실제 세션 2회에서 사건별 발견→시도→조치→재검증을 원본 증거와 함께 다시 엶, 원격 전송 0건 |
+| 8 | M4-09 사건 흐름 정제(M4-01·M4-04 구현 뒤) | 설계안 8.2 G3 합성 자체 점검, 사건·링크 상태 변화 0건 |
 
 첫 구현은 자체 테스트 창의 WGC 캡처와 합성 저장 자료로 기술 가능성을 확인했다. 일반 개발 세션의 API·프레임 비용·프라이버시 전제는 여전히 M0 검증 대상이다. 수치 목표는 실제 측정 뒤 설정한다.
 
