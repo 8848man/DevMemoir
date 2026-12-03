@@ -62,6 +62,7 @@ internal static class StoreSelfTest
             "Paged gallery must retain all distinct occurrences");
             Require(Directory.EnumerateFiles(Path.Combine(root, "payloads"), "*.png", SearchOption.AllDirectories).Count() == 1,
                 "Only one PNG payload should exist");
+            TestFingerprints(store, root);
             store = new AppStore(root);
             Require(store.ListCaptures().Count == 3 && store.ListCaptures().All(row => row.PayloadPath is not null),
                 "Occurrences and shared image must survive restart");
@@ -210,7 +211,8 @@ internal static class StoreSelfTest
                 projectOnlyGallery = true, sessionProjectAssignment = true, projectSceneRelations = true,
                 sessionDeletionKeepsSharedPayload = true, devEventDeletionPropagation = true,
                 pausedDevEventInputRejected = true, eventInputPausedGapOnce = true,
-                cleanupCandidatesReadOnly = true, cleanupCandidateSharedPayloadRetained = true
+                cleanupCandidatesReadOnly = true, cleanupCandidateSharedPayloadRetained = true,
+                payloadFingerprints = true, resumableFingerprintBackfill = true
             }));
         }
         catch (Exception ex)
@@ -223,6 +225,40 @@ internal static class StoreSelfTest
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void TestFingerprints(AppStore store, string root)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, "devmemoir.db") }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT grid_w,grid_h,cells FROM payload_fingerprints";
+        using (var rows = command.ExecuteReader())
+        {
+            Require(rows.Read() && rows.GetInt32(0) == 36 && rows.GetInt32(1) == 36,
+                "A square image must preserve aspect ratio in the fingerprint grid.");
+            var cells = (byte[])rows[2];
+            Require(cells.Length == 36 * 36 && cells.All(value => value == 60),
+                "The fingerprint must contain mean grayscale brightness for every cell.");
+            Require(!rows.Read(), "Identical occurrences must share one fingerprint.");
+        }
+        command.CommandText = "DELETE FROM payload_fingerprints";
+        command.ExecuteNonQuery();
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            try { store.BackfillFingerprints(cancelled.Token); throw new InvalidOperationException("Cancelled backfill ran."); }
+            catch (OperationCanceledException) { }
+        }
+        command.CommandText = "SELECT COUNT(*) FROM payload_fingerprints";
+        Require(Convert.ToInt32(command.ExecuteScalar()) == 0, "Cancelled backfill must leave pending rows.");
+        Require(store.BackfillFingerprints(CancellationToken.None) == (1, 1),
+            "Backfill must compute the missing legacy payload once.");
+        Require(store.BackfillFingerprints(CancellationToken.None) == (0, 0),
+            "Restarted backfill must skip completed rows.");
+        command.CommandText = "SELECT COUNT(*) FROM payload_fingerprints";
+        Require(Convert.ToInt32(command.ExecuteScalar()) == 1, "Backfill must persist one fingerprint.");
     }
 
     private static void TestCleanupCandidates(AppStore store, string root, WindowInfo window)
