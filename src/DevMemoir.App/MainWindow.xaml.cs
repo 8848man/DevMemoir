@@ -23,6 +23,8 @@ public partial class MainWindow : Window
 
     private static readonly string OwnProcessName = GetOwnProcessName();
     private readonly AppStore _store;
+    private readonly CancellationTokenSource _fingerprintBackfillCancellation = new();
+    private readonly bool _runFingerprintBackfill;
     private readonly DevEventPipeServer? _eventPipe;
     private bool _eventInputPausedReported;
     private readonly WgcCapture _capturer = new();
@@ -61,6 +63,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _store = new AppStore(dataRoot);
+        _runFingerprintBackfill = dataRoot is null;
         if (dataRoot is null || enableEventPipeForSelfTest)
             _eventPipe = new DevEventPipeServer(HandleDevEventAsync);
         _store.EndInterruptedSessions();
@@ -107,6 +110,25 @@ public partial class MainWindow : Window
         if (Pages.SelectedIndex < 0) Pages.SelectedIndex = 0;
         RefreshAll();
         UpdateNavigation();
+        if (_runFingerprintBackfill) _ = BackfillFingerprintsAsync();
+    }
+
+    private async Task BackfillFingerprintsAsync()
+    {
+        var progress = new Progress<(int Completed, int Total)>(value =>
+        {
+            if (value.Total > 0) SetStatus($"기존 장면 지문 계산 중 · {value.Completed}/{value.Total}");
+        });
+        try
+        {
+            var result = await Task.Run(() => _store.BackfillFingerprints(_fingerprintBackfillCancellation.Token, progress));
+            if (result.Total > 0 && !_fingerprintBackfillCancellation.IsCancellationRequested)
+                SetStatus(result.Completed == result.Total
+                    ? $"기존 장면 지문 계산 완료 · {result.Completed}/{result.Total}"
+                    : $"기존 장면 지문 일부를 계산하지 못했습니다 · {result.Completed}/{result.Total}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { SetStatus("기존 장면 지문 계산을 마치지 못했습니다. 다음 시작 때 이어 합니다."); }
     }
 
     // Keep the synthetic pipe check on the production request handler without starting capture.
@@ -129,6 +151,7 @@ public partial class MainWindow : Window
 
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
+        _fingerprintBackfillCancellation.Cancel();
         if (!_closingAfterCapture && _captureTask is { IsCompleted: false } pending)
         {
             e.Cancel = true;

@@ -124,7 +124,7 @@ internal sealed class WgcCapture
         finally { pool.FrameArrived -= OnFrame; }
     }
 
-    public static (string PixelHash, int Width, int Height) PixelIdentity(byte[] png)
+    public static PixelAnalysis PixelIdentity(byte[] png)
     {
         using var source = new MemoryStream(png, writable: false);
         var bitmap = new PngBitmapDecoder(source, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
@@ -133,6 +133,7 @@ internal sealed class WgcCapture
         var pixels = new byte[stride * converted.PixelHeight];
         converted.CopyPixels(pixels, stride, 0);
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels)).ToLowerInvariant();
-        return (hash, converted.PixelWidth, converted.PixelHeight);
+        var (gridWidth, gridHeight, cells) = PayloadFingerprint.FromBgra(pixels, converted.PixelWidth, converted.PixelHeight);
+        return new PixelAnalysis(hash, converted.PixelWidth, converted.PixelHeight, gridWidth, gridHeight, cells);
     }
 }

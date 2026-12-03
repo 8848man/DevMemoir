@@ -43,6 +43,11 @@ internal sealed partial class AppStore
               hash TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL,
               relative_path TEXT NOT NULL, bytes INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS payload_fingerprints (
+              payload_hash TEXT PRIMARY KEY REFERENCES payloads(hash) ON DELETE CASCADE,
+              algo_version INTEGER NOT NULL, grid_w INTEGER NOT NULL, grid_h INTEGER NOT NULL,
+              cells BLOB NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS captures (
               id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, captured_at TEXT NOT NULL,
               trigger TEXT NOT NULL, app_name TEXT NOT NULL, window_title TEXT NOT NULL,
@@ -157,9 +162,10 @@ internal sealed partial class AppStore
     }
 
     public (long Id, bool NewPayload) SaveCapture(string sessionId, WindowInfo window, string trigger, byte[] png,
-        (string PixelHash, int Width, int Height)? preparedIdentity = null)
+        PixelAnalysis? preparedIdentity = null)
     {
-        var (pixelHash, width, height) = preparedIdentity ?? WgcCapture.PixelIdentity(png);
+        var analysis = preparedIdentity ?? WgcCapture.PixelIdentity(png);
+        var (pixelHash, width, height) = (analysis.PixelHash, analysis.Width, analysis.Height);
         var key = $"{width}x{height}-{pixelHash}";
         var relative = Path.Combine(key[..2], key + ".png");
         var final = Path.Combine(_payloadRoot, relative);
@@ -195,6 +201,20 @@ internal sealed partial class AppStore
                 payload.Parameters.AddWithValue("$bytes", png.Length);
                 payload.ExecuteNonQuery();
             }
+            using (var fingerprint = db.CreateCommand())
+            {
+                fingerprint.Transaction = transaction;
+                fingerprint.CommandText = """
+                    INSERT OR IGNORE INTO payload_fingerprints(payload_hash,algo_version,grid_w,grid_h,cells)
+                    VALUES($hash,$version,$width,$height,$cells)
+                    """;
+                fingerprint.Parameters.AddWithValue("$hash", key);
+                fingerprint.Parameters.AddWithValue("$version", PayloadFingerprint.AlgorithmVersion);
+                fingerprint.Parameters.AddWithValue("$width", analysis.GridWidth);
+                fingerprint.Parameters.AddWithValue("$height", analysis.GridHeight);
+                fingerprint.Parameters.AddWithValue("$cells", analysis.Cells);
+                fingerprint.ExecuteNonQuery();
+            }
             using var capture = db.CreateCommand();
             capture.Transaction = transaction;
             capture.CommandText = """
@@ -218,6 +238,55 @@ internal sealed partial class AppStore
             if (newPayload && File.Exists(final)) File.Delete(final);
             throw;
         }
+    }
+
+    // Each payload is its own restartable unit. Cancellation leaves completed rows intact.
+    public (int Completed, int Total) BackfillFingerprints(CancellationToken cancellationToken,
+        IProgress<(int Completed, int Total)>? progress = null)
+    {
+        var pending = new List<(string Hash, int Width, int Height, string Path)>();
+        using (var db = Open())
+        using (var query = db.CreateCommand())
+        {
+            query.CommandText = """
+                SELECT p.hash,p.width,p.height,p.relative_path FROM payloads p
+                LEFT JOIN payload_fingerprints f ON f.payload_hash=p.hash
+                WHERE f.payload_hash IS NULL OR f.algo_version<>$version ORDER BY p.hash
+                """;
+            query.Parameters.AddWithValue("$version", PayloadFingerprint.AlgorithmVersion);
+            using var rows = query.ExecuteReader();
+            while (rows.Read()) pending.Add((rows.GetString(0), rows.GetInt32(1), rows.GetInt32(2), rows.GetString(3)));
+        }
+        var completed = 0;
+        var processed = 0;
+        foreach (var item in pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = Path.Combine(_payloadRoot, item.Path);
+            try
+            {
+                var analysis = WgcCapture.PixelIdentity(File.ReadAllBytes(path));
+                if ($"{analysis.Width}x{analysis.Height}-{analysis.PixelHash}" != item.Hash
+                    || analysis.Width != item.Width || analysis.Height != item.Height)
+                    throw new InvalidDataException("Payload identity does not match the stored row.");
+                using var db = Open();
+                Execute(db, """
+                    INSERT INTO payload_fingerprints(payload_hash,algo_version,grid_w,grid_h,cells)
+                    VALUES($hash,$version,$width,$height,$cells)
+                    ON CONFLICT(payload_hash) DO UPDATE SET algo_version=excluded.algo_version,
+                    grid_w=excluded.grid_w,grid_h=excluded.grid_h,cells=excluded.cells
+                    """, ("$hash", item.Hash), ("$version", PayloadFingerprint.AlgorithmVersion),
+                    ("$width", analysis.GridWidth), ("$height", analysis.GridHeight), ("$cells", analysis.Cells));
+                completed++;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException)
+            {
+                // A missing or damaged local image remains without a fingerprint.
+            }
+            processed++;
+            progress?.Report((processed, pending.Count));
+        }
+        return (completed, pending.Count);
     }
 
     public List<CaptureRow> ListCaptures() => QueryCaptures(false);
