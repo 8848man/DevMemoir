@@ -127,6 +127,13 @@
 - `PrivacyNotice`의 버전 1 문구를 전용 고지 창과 설정의 상시 요약이 함께 읽는다. `AppSettings.ConsentNoticeVersion`은 기존 설정에 값이 없으면 0으로 읽히도록 추가했다. 첫 기록, 일시정지 후 재개, 재시작 시 자동 재개 전에 동의·버전을 확인한다. 수집 범위 확대 버전 목록에 현재 수락 버전보다 새 버전이 있으면 재동의를 요구한다.
 - `StoreSelfTest`에 초기 버전과 수락 버전의 재시작 유지 검사를 추가했다. `git diff --check`는 통과했다. `dotnet build --no-restore`는 이 worktree의 `project.assets.json` 부재로 실패했고, `dotnet restore --ignore-failed-sources`는 NuGet 접근 불가로 `Microsoft.Data.Sqlite`와 `Microsoft.Windows.SDK.NET.Ref`를 찾지 못했다(NU1101). 따라서 빌드와 UI 실행 검증은 아직 못 했다.
 - 합성 데이터로 고지 거절 시 기록 0건, 수락 뒤 재시작 유지, 수집 범위 확대 버전의 재동의를 실행해 확인해야 한다. 실제 개발 세션의 M1 가치 시험은 별개로 남아 있다.
+
+### 2026-12-04 NuGet 접근 환경에서의 후속 검증
+
+- `origin/main`의 `b324271`(개인정보 고지 PR #29 포함)에서 `dotnet restore DevMemoir.sln -v:minimal` 성공. 제한된 셸에서는 NuGet 소켓 접근 거부(NU1301)가 발생해 네트워크 접근 권한이 있는 셸에서 복원했다.
+- `dotnet build DevMemoir.sln -c Debug --no-restore -v:minimal` 성공(경고 0, 오류 0). `dotnet run --project src/DevMemoir.App/DevMemoir.App.csproj -c Debug --no-build -- --self-test-store` 종료 코드 0. 이 자체 점검은 합성 저장소의 고지 버전 기본값·재시작 유지를 포함한다.
+- 실제 고지 창 조작, 동의 거절 후 기록 차단, 확대 버전 재동의와 실제 개발 세션 검증은 아직 실행하지 않았다.
+
 ## 2026-12-03 · M4-08 오래된 미분류 세션 정리 후보
 
 - `origin/main`의 `8e955ff`에서 구현했다. 종료 뒤 기본 90일이 지난 세션 중 장면에 프로젝트·콘텐츠 관계가 없는 세션을 계산해 설정에 표시한다. 사용자가 기준일을 1~3650일로 조정할 수 있다. 사용량이 삭제 시작 용량 `T`를 넘고 후보가 있으면 타임라인과 설정에 안내한다.
