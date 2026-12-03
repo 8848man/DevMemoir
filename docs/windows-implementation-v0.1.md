@@ -50,6 +50,7 @@ Stopped → Recording → Paused → Recording → Stopped
 Recording + ExcludedForeground → Suppressed → Recording
 Recording + QuotaReached → Paused
 Recording + AccessRevoked → Paused (OS 접근 재허용 안내)
+Recording + RepeatPaused → Paused (M2-04, 사용자 재개만)
 ```
 
 - 활성 창 변경: [`EVENT_SYSTEM_FOREGROUND`](https://learn.microsoft.com/en-us/windows/win32/winauto/event-constants)을 [`SetWinEventHook`](https://learn.microsoft.com/en-us/windows/win32/winauto/registering-a-hook-function)으로 받는다. 변경한 창이 제외 대상이면 프레임 취득·저장을 멈춘다.
@@ -57,6 +58,7 @@ Recording + AccessRevoked → Paused (OS 접근 재허용 안내)
 - 유휴 확인: [GetLastInputInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)로 입력 유휴 상태를 판단하고 주기적으로 최신 프레임을 후보로 보낸다. 화면이 같아도 발생 레코드를 만든다. 주기는 M0 계측값으로 결정한다.
 - 이벤트가 짧게 몰리면 시간 창으로 묶어 후보를 만든다. 이 경우에도 실제 촬영의 트리거 집합은 레코드에 남긴다. 타이밍 수치는 아직 확정하지 않는다.
 - M1에서는 유사 이미지 판정과 n회 반복 알림을 구현하지 않는다. **정확히 같은 픽셀 데이터의 저장 파일 공유**는 M1에 필요하다.
+- **반복 알림(M2-04, 2026-12-03 결정, 미구현):** 저장된 발생을 반복 구간 판정기에 넣는다. "같은 화면"은 같은 원본이거나 5장의 유사 묶음 기준을 만족하는 화면이며(D4) 묶음 판정 코드를 그대로 쓴다. 구간은 다른 화면·앱 전환·일시정지·재개·제외·캡처 실패 공백·세션 종료에서 끊긴다. 구간 길이가 n에 닿은 순간 앱 안 배너와 작업 표시줄 깜빡임을 한 번 낸다(D6, 토스트는 M5 설치 방식 뒤). 같은 구간에서는 다시 알리지 않고 세션별 "다시 묻지 않기"를 둔다(D7). 무응답은 계속 기록과 같다. "일시정지"는 기존 `Paused`로 바꾸고 `capture_gaps`에 `repeat_paused`를 남기며, 입력이 돌아와도 자동 재개하지 않는다(D8, M1-09). 구간 카운터와 "다시 묻지 않기"는 메모리에만 두고 재시작 때 0부터 센다. 설정은 `settings` JSON의 `RepeatAlertEnabled`(기본 켜짐)·`RepeatAlertCount`(잠정 10, 범위 3–120)이며(D5), 최종 n은 설계안 5.3 측정 뒤 정한다. 알림은 어떤 발생도 지우거나 합치거나 건너뛰지 않는다.
 - 사용자의 지속 기록 선택은 앱 설정에 남긴다. 앱이 다시 열릴 때 이전 상태가 Recording이고 Windows가 허용하면 캡처를 재개한다. 사용자가 Off 또는 Paused로 바꿨다면 그 선택을 유지한다. OS 접근이 거부되면 재허용 안내와 `CaptureGap`을 남기고 기록하지 않는다. 앱은 OS 권한을 자체 설정만으로 보장한다고 표시하지 않는다.
 
 ## 5. 캡처 처리 순서
@@ -67,7 +69,9 @@ Recording + AccessRevoked → Paused (OS 접근 재허용 안내)
 4. 새 이미지라면 같은 볼륨의 임시 파일에 인코딩하고 디스크 flush 후 콘텐츠 주소 경로로 이동한다. 그 뒤 DB 트랜잭션에서 payload와 occurrence를 함께 기록한다. DB 커밋이 실패하면 최종 경로의 파일이 고아 파일이 될 수 있다. 즉시 정리 가능하면 정리하고, 그렇지 않으면 앱 시작 시 DB 복구 후 고아 파일을 찾아 정리한다.
 5. 썸네일은 재생성 가능한 캐시다. 원본 파일·발생 기록이 데이터 원본이다.
 
-픽셀 해시와 압축 파일 해시는 다르다. 동일성은 원본 픽셀 기준으로 정의하고, 압축 포맷 선택이 바뀌어도 발생 기록이 합쳐지지 않도록 한다. M2의 유사도 그룹은 이 동일성 저장 로직과 별개다. 지문·묶음 규칙·반복 알림의 상세 제안은 [M2 유사 이미지 묶음·반복 알림 설계안](ux/m2-similar-groups-repeat-alert-v0.1.md)에 있다(미결정).
+픽셀 해시와 압축 파일 해시는 다르다. 동일성은 원본 픽셀 기준으로 정의하고, 압축 포맷 선택이 바뀌어도 발생 기록이 합쳐지지 않도록 한다. M2의 유사도 그룹은 이 동일성 저장 로직과 별개다.
+
+**M2 지문과 유사 묶음(M2-03, 2026-12-03 결정, 미구현):** 새 원본을 저장할 때 이미 메모리에 있는 BGRA 픽셀로 화면 비율을 유지한 회색조 축소 격자(64×36 안팎의 셀 평균 밝기)를 계산해 `payload_fingerprints`에 둔다. 파일을 다시 열지 않으며 지문은 원본에서 다시 만들 수 있는 캐시다. 거리는 셀 밝기 차가 셀 임계값을 넘는 셀의 비율(바뀐 셀 비율, D1)이다. 발생 저장 트랜잭션이 끝난 뒤 별도 트랜잭션에서, 같은 세션·같은 앱·같은 이미지 크기의 직전 열린 묶음의 **첫 발생(기준)** 과 비교해 임계값 이하이면 넣고 아니면 새 묶음을 연다(D2, 드리프트 방지). 같은 원본은 거리 0이다. 다른 앱 발생·일시정지·제외·`capture_gaps`가 묶음을 닫고, 발생이 하나뿐이면 묶음 행을 만들지 않는다. 대표 장면 기본값은 마지막 발생이고 사용자 지정이 우선한다(D3). 묶음 갱신이 실패해도 발생 저장은 성공으로 남고 다음 시작 때 다시 계산한다. M1 자료는 M2 첫 시작 때 백그라운드로 일괄 계산하고 중단되면 이어 한다. 지문은 로컬에만 두고 내보내기·`session-index`·로그에 넣지 않는다. 임계값 수치는 [M2 설계안](ux/m2-similar-groups-repeat-alert-v0.1.md) 5.3 측정 뒤 정하며, 그 전에는 `similarity_groups.threshold`에 쓴 값을 잠정값으로 다룬다. 상세 동작·수용 조건은 설계안 3·5장에 있다.
 
 **복구 불변식:** 정상 상태의 `CaptureOccurrence`는 존재하며 검증 가능한 이미지 파일을 참조한다. DB에 없는 파일은 복구 후 고아 파일로 처리한다. 파일이 없는 DB 행은 정상 장면으로 보여주지 않고 `missing_payload`로 표시한다. 다른 발생/묶음이 참조 중인 파일은 삭제하지 않는다. SQLite 트랜잭션은 파일 이동까지 원자화하지 못한다.
 
@@ -92,7 +96,22 @@ Settings(key, value)
 - `ImagePayload.pixel_hash`와 픽셀 규격에 유니크 제약을 둔다. `CaptureOccurrence`는 중복 화면이라도 유니크하게 남는다. 삭제 시 참조 카운트가 0인 페이로드만 제거한다.
 - 사용자가 묶음의 발행일·링크·제목 키워드를 기록한다. 이미지 파일을 삭제한 뒤에도 발행 참조와 발생 시각은 조회할 수 있게 남긴다. 원본이 없는 occurrence는 상태를 `image_deleted`로 표시하고 파일을 찾는 UI 동작을 막는다.
 - `Settings`는 앱의 지속 기록 의사(`recording_enabled`), 일시정지 상태, 자료 삭제 시작 용량(`cleanup_start_bytes`), 최대 자료 용량(`hard_cap_bytes`)을 보관한다. OS 접근 상태는 별도로 확인하며 저장된 설정을 실제 권한으로 간주하지 않는다.
-- M1에서 `Project`와 프로젝트 하위 `Content`, `ContentCapture(content_id, occurrence_id, sort_order, caption)`를 추가한다. 하나의 발생을 여러 콘텐츠에서 참조하되 파일은 복제하지 않는다. M2에서는 `Task`, 관계 보정, `SimilarityGroup`·`SimilarityMember`, 날짜별 갤러리를 추가한다.
+- M1에서 `Project`와 프로젝트 하위 `Content`, `ContentCapture(content_id, occurrence_id, sort_order, caption)`를 추가한다. 하나의 발생을 여러 콘텐츠에서 참조하되 파일은 복제하지 않는다. M2에서는 `Task`, 관계 보정, 유사 묶음, 날짜별 갤러리를 추가한다. 유사 묶음은 현재 테이블 이름 규칙에 맞춰 아래 세 테이블로 둔다(2026-12-03 결정 반영, 미구현).
+
+```sql
+payload_fingerprints(payload_hash TEXT PRIMARY KEY REFERENCES payloads(hash) ON DELETE CASCADE,
+                     algo_version INTEGER NOT NULL, grid_w INTEGER, grid_h INTEGER, cells BLOB NOT NULL)
+similarity_groups(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                  anchor_capture_id INTEGER NOT NULL, representative_capture_id INTEGER,
+                  algo_version INTEGER NOT NULL, threshold REAL NOT NULL,
+                  user_edited INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)
+similarity_members(group_id INTEGER NOT NULL REFERENCES similarity_groups(id) ON DELETE CASCADE,
+                   capture_id INTEGER NOT NULL UNIQUE REFERENCES captures(id) ON DELETE CASCADE,
+                   distance REAL NOT NULL, PRIMARY KEY(group_id, capture_id))
+```
+
+한 발생은 최대 한 묶음에만 속한다. 묶음은 파생 데이터라 `user_edited=0`이면 알고리즘·임계값이 바뀔 때 지우고 다시 만들 수 있고, 묶음 계산은 원본·발생·관계 테이블을 쓰지 않는다. 발생이 삭제되어 남은 발생이 1개 이하가 되면 묶음 행을 지우고, 대표가 사라지거나 이미지가 정리되면 이미지가 남은 가장 늦은 발생을 대표로 보여 준다. 콘텐츠·내보내기·삭제와의 관계는 [M2 설계안](ux/m2-similar-groups-repeat-alert-v0.1.md) 3.4절을 따른다.
+
 - 캡처 파일과 DB를 함께 다루므로 트랜잭션과 시작 시 복구 절차가 필요하다. [Microsoft.Data.Sqlite 트랜잭션](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions)과 [SQLite WAL](https://www.sqlite.org/wal.html)을 참고하되 실제 모드는 로컬 저장소 성능 테스트로 선택한다.
 
 ### 6.1 개발 사건 기록 데이터 계약(M4, 2026-12-02 결정 반영)

@@ -21,8 +21,8 @@
 | M1-12 | M1 | [구현 설계 7장](../windows-implementation-v0.1.md#7-수동-제외와-데이터-보호) | 첫 실행 고지 화면 없이 기록 0건, 설정 개인정보 요약과 고지 항목 일치, 수락 고지 버전 저장·재시작 유지, 수집 범위 확대 버전에서 재동의 요청. 2026-12-03 결정(개인정보 정책 ④ B안)으로 추가, M1 가치 시험 전 구현 권장. 현재는 첫 기록 메시지 상자 하나(`ConsentGranted`)뿐이며 고지 버전 없음 | 계획 |
 | M2-01 | M2 | [구현 설계 6장](../windows-implementation-v0.1.md) | 한 발생이 여러 가상 갤러리에 나타나고 파일 복제 없음 | 계획 |
 | M2-02 | M2 | [구현 설계 6장](../windows-implementation-v0.1.md) | 관계 추가·제거 후 갤러리와 내보내기 일치 | 계획 |
-| M2-03 | M2 | [구현 설계 5·6장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | 유사 원본 각각 보존·대표 장면에서 개별 시각 펼침 | 계획 |
-| M2-04 | M2 | [구현 설계 4장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md)(제안, 사람 결정 대기) | n회 알림 뒤 계속/일시정지, 기존 발생 기록 보존 | 계획 |
+| M2-03 | M2 | [구현 설계 5·6장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md) 3·5.1장(D1–D3 결정 2026-12-03) | 유사 원본 각각 보존·대표 장면에서 개별 시각 펼침. 설계안 S1–S8 자체 점검(`--self-test-similarity` 제안)과 S9 실제 세션 판정(잘못 묶음·못 묶음 수, 임계값 확정 근거) | 설계됨 |
+| M2-04 | M2 | [구현 설계 4장](../windows-implementation-v0.1.md), [M2 묶음·알림 설계안](../ux/m2-similar-groups-repeat-alert-v0.1.md) 4·5.2장(D4–D8 결정 2026-12-03) | n회 알림 뒤 계속/일시정지, 기존 발생 기록 보존. 설계안 R1–R7 단위·자체 점검과 R8 실제 세션(자리 비움 뒤 배너 확인), 기본 n 확정 근거 | 설계됨 |
 | M3-01 | M3 | [구현 설계 9장](../windows-implementation-v0.1.md) | 순서·길이·비율·자막·효과가 반영된 MP4 재생, 정지 장면 출처 안내 | 계획 |
 | M4-01 | M4 | [구현 설계 6.1절](../windows-implementation-v0.1.md), [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 4장 | 장면 1개를 사건 2개·콘텐츠 1개에 연결해도 발생 1건·이미지 1건, 확정 증거 없는 재검증으로 `resolved_verified` 불가, 재개 뒤 항목 유지. 사건 화면 UI는 미설계. 내부 실험 1단계 대상. 2026-12-02 첫 구현 후보: 세션 소유 `dev_events`·덧붙이기 전용 항목 저장(`DevEventStore`). 사용자의 사건 열기·닫기·재개, 상태 전이, 사건 화면은 미구현([구현 설계 6.1.5](../windows-implementation-v0.1.md)) | 부분 구현 |
 | M4-02 | M4 | [구현 설계 6.1.1·6.1.3](../windows-implementation-v0.1.md) | 에이전트 쓰기의 `user_confirmed` 거부, 사실·가설·작성자 구분 표시. 내부 실험 1단계 대상. 2026-12-02 합성 `--self-test-store`에서 에이전트의 `user_confirmed` 쓰기 거부 확인. 사실·가설·작성자 구분 표시 UI는 미구현 | 부분 구현 |
