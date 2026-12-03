@@ -127,3 +127,8 @@
 - `PrivacyNotice`의 버전 1 문구를 전용 고지 창과 설정의 상시 요약이 함께 읽는다. `AppSettings.ConsentNoticeVersion`은 기존 설정에 값이 없으면 0으로 읽히도록 추가했다. 첫 기록, 일시정지 후 재개, 재시작 시 자동 재개 전에 동의·버전을 확인한다. 수집 범위 확대 버전 목록에 현재 수락 버전보다 새 버전이 있으면 재동의를 요구한다.
 - `StoreSelfTest`에 초기 버전과 수락 버전의 재시작 유지 검사를 추가했다. `git diff --check`는 통과했다. `dotnet build --no-restore`는 이 worktree의 `project.assets.json` 부재로 실패했고, `dotnet restore --ignore-failed-sources`는 NuGet 접근 불가로 `Microsoft.Data.Sqlite`와 `Microsoft.Windows.SDK.NET.Ref`를 찾지 못했다(NU1101). 따라서 빌드와 UI 실행 검증은 아직 못 했다.
 - 합성 데이터로 고지 거절 시 기록 0건, 수락 뒤 재시작 유지, 수집 범위 확대 버전의 재동의를 실행해 확인해야 한다. 실제 개발 세션의 M1 가치 시험은 별개로 남아 있다.
+## 2026-12-03 · M4-08 오래된 미분류 세션 정리 후보
+
+- `origin/main`의 `8e955ff`에서 구현했다. 종료 뒤 기본 90일이 지난 세션 중 장면에 프로젝트·콘텐츠 관계가 없는 세션을 계산해 설정에 표시한다. 사용자가 기준일을 1~3650일로 조정할 수 있다. 사용량이 삭제 시작 용량 `T`를 넘고 후보가 있으면 타임라인과 설정에 안내한다.
+- 목록 조회는 삭제하지 않는다. 사용자가 세션을 다중 선택하고 세션·장면·개발 사건 수를 확인한 경우에만 기존 `DeleteSession`을 호출한다. 확인 대화상자 뒤 관계·기준을 다시 조회한다. 원본 공유 보존과 사건 삭제 전파는 기존 삭제 경로를 따른다.
+- `dotnet build src/DevMemoir.App/DevMemoir.App.csproj --no-restore -v:minimal` 경고 0·오류 0. 합성 `--self-test-store`와 `--self-test-ui` 종료 코드 0. 저장 자체 점검은 관계 있는 세션 제외, 경과일 변경, 조회 무삭제, 공유 원본 및 소유 사건 처리까지 확인했다. 실제 장기 사용 자료에서 90일 기준, 수동 UI 선택·삭제, `T` 초과 안내는 아직 확인하지 않았다.

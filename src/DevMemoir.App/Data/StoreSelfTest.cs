@@ -198,6 +198,7 @@ internal static class StoreSelfTest
             Require(store.ListPublications().Count == publicationsBeforeDelete, "Published titles and links must remain");
             TestDevEvents(store, root, window);
             TestPausedDevEventInput(store, root);
+            TestCleanupCandidates(store, root, window);
             File.WriteAllText(resultPath, JsonSerializer.Serialize(new
             {
                 success = true, duplicateOccurrences = 3, sharedPayloads = 1,
@@ -208,7 +209,8 @@ internal static class StoreSelfTest
                 draftContentProtectedOriginal = true, projectRelations = true,
                 projectOnlyGallery = true, sessionProjectAssignment = true, projectSceneRelations = true,
                 sessionDeletionKeepsSharedPayload = true, devEventDeletionPropagation = true,
-                pausedDevEventInputRejected = true, eventInputPausedGapOnce = true
+                pausedDevEventInputRejected = true, eventInputPausedGapOnce = true,
+                cleanupCandidatesReadOnly = true, cleanupCandidateSharedPayloadRetained = true
             }));
         }
         catch (Exception ex)
@@ -221,6 +223,51 @@ internal static class StoreSelfTest
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void TestCleanupCandidates(AppStore store, string root, WindowInfo window)
+    {
+        var old = store.StartSession();
+        var related = store.StartSession();
+        var contentRelated = store.StartSession();
+        var recent = store.StartSession();
+        var shared = store.StartSession();
+        var oldScene = store.SaveCapture(old, window, "test", Png(222));
+        store.SaveCapture(shared, window, "test", Png(222));
+        var relatedScene = store.SaveCapture(related, window, "test", Png(223));
+        var contentScene = store.SaveCapture(contentRelated, window, "test", Png(224));
+        store.SetProjectCapture(store.AddProject("정리 후보 제외"), relatedScene.Id, true);
+        store.AddCaptureToContent(store.AddContent(store.AddProject("콘텐츠 관계 제외"), "초안"), contentScene.Id);
+        store.OpenDevEvent(old, "Synthetic cleanup event", "problem", "agent:codex");
+        foreach (var id in new[] { old, related, contentRelated, recent, shared }) store.EndSession(id);
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = Path.Combine(root, "devmemoir.db") }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE sessions SET ended_at=$old WHERE id IN ($a,$b,$d); UPDATE sessions SET ended_at=$recent WHERE id=$c";
+            command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddDays(-100).ToString("O"));
+            command.Parameters.AddWithValue("$recent", DateTimeOffset.UtcNow.AddDays(-10).ToString("O"));
+            command.Parameters.AddWithValue("$a", old);
+            command.Parameters.AddWithValue("$b", related);
+            command.Parameters.AddWithValue("$d", contentRelated);
+            command.Parameters.AddWithValue("$c", recent);
+            command.ExecuteNonQuery();
+        }
+        var before = store.ListSessions().Count;
+        var candidates = store.ListCleanupCandidates(90);
+        Require(candidates.Count(s => s.Id == old) == 1 && candidates.All(s => s.Id != related && s.Id != contentRelated && s.Id != recent),
+            "Only old sessions without project or content relations may be candidates.");
+        Require(candidates.Single(s => s.Id == old).CaptureCount == 1 && candidates.Single(s => s.Id == old).EventCount == 1,
+            "Candidate confirmation counts must include scenes and owned events.");
+        Require(store.ListSessions().Count == before && store.ListCapturesForSession(old).Count == 1,
+            "Listing candidates must not delete anything.");
+        Require(store.ListCleanupCandidates(110).All(s => s.Id != old), "Changing the age setting must change eligibility.");
+        var sharedPath = store.ListCapturesForSession(shared).Single().PayloadPath!;
+        store.DeleteSession(old);
+        Require(File.Exists(sharedPath) && store.ListCapturesForSession(shared).Count == 1,
+            "Deleting a candidate must retain a shared payload in another session.");
+        Require(store.CountDevEvents(old) == 0, "Deleting a candidate must remove its owned event.");
     }
 
     private static void TestDevEvents(AppStore store, string root, WindowInfo window)

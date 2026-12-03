@@ -31,7 +31,7 @@
 | M4-05 | M4 | [구현 설계 7.1절](../windows-implementation-v0.1.md) | 7.1.3 `--self-test-store` 합성 점검(장면 삭제·사건 삭제·세션 삭제(D2 함께 삭제)·`missing_payload` 링크 유지·일시정지 거부·앱 종료 시 CLI 실패), 세션 삭제 확인 창 건수. 2026-12-02 합성 `--self-test-store`에 장면 삭제(두 사건 `evidence_missing`)·세션 삭제(소유 사건·결과 삭제, 다른 세션 장면 유지)·`CleanupExpired` 뒤 링크 유지·일시정지 입력 거부/공백 1건 추가, 확인 창 사건 건수 표시. 로그 구간은 미구현이라 그 삭제는 해당 없음 | 부분 구현 |
 | M4-06 | M4 | [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 3.2·3.3장, [구현 설계 6.1.2](../windows-implementation-v0.1.md) | 기본 설정에서 로그 구간 0건(D3), 합성 비밀값 가림(`r1`), 제외 문구 구간 폐기와 `evidence_missing` 표시. 내부 실험 2단계에서 가림 누락 수 기록 | 설계됨 |
 | M4-07 | M4 | [설계안](../integrations/dev-event-contract-design-2026-12-02.md) 4장 규칙 4·5, [구현 설계 6.1.2](../windows-implementation-v0.1.md) | 다섯 조건이 같을 때만 비교 표시, `devmemoir_self`와 `target_app` 분리. 내부 실험 2단계 대상 | 계획 |
-| M4-08 | M4 | [구현 설계 8장](../windows-implementation-v0.1.md#8-용량과-보관) | 기준일(기본 90일)을 넘은 미분류 세션만 목록 표시, 표시만으로 삭제 0건, `T` 초과·후보 부족 때 목록 안내, 일괄 삭제 뒤 공유 원본 보존과 사건 삭제 전파(M4-05). 2026-12-03 결정(개인정보 정책 ① B안)으로 추가. 기준일은 M4 사용 자료로 재검토 | 계획 |
+| M4-08 | M4 | [구현 설계 8장](../windows-implementation-v0.1.md#8-용량과-보관), `Data/CleanupCandidates.cs`, `MainWindow` 설정·타임라인 | 기본 90일·사용자 조정 기준으로 종료된 무관계 세션 조회, 표시만으로 삭제 0건, `T` 초과 시 타임라인·설정 안내, 확인 뒤 선택 세션을 기존 `DeleteSession`으로 삭제. 2026-12-03 합성 `--self-test-store`에서 관계 제외·기준 변경·조회 무삭제·공유 원본 보존·소유 사건 삭제를 검증. 실제 장기 사용 자료와 수동 UI·용량 경고 경로 검증 및 90일 재평가 필요 | 부분 구현 |
 
 ## 증거 기록 규칙
 

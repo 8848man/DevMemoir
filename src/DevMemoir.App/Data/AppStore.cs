@@ -13,7 +13,7 @@ internal sealed record CaptureRow(long Id, string CapturedAt, string Trigger, st
 internal sealed record PublicationRow(long Id, string Title, string? Url, string? Keywords, string PublishedOn, int CaptureCount);
 internal sealed record CaptureGapRow(string At, string Reason);
 internal sealed record AppSettings(bool ConsentGranted, bool RecordingEnabled, bool Paused, long CleanupStartBytes, long HardCapBytes,
-    string[] ExcludedProcesses, string[] ExcludedWindowTitles, int ConsentNoticeVersion = 0);
+    string[] ExcludedProcesses, string[] ExcludedWindowTitles, int ConsentNoticeVersion = 0, int CleanupCandidateDays = 90);
 
 internal sealed partial class AppStore
 {
@@ -115,7 +115,8 @@ internal sealed partial class AppStore
         }
         set
         {
-            if (value.CleanupStartBytes <= 0 || value.HardCapBytes <= value.CleanupStartBytes)
+            if (value.CleanupStartBytes <= 0 || value.HardCapBytes <= value.CleanupStartBytes
+                || value.CleanupCandidateDays is < 1 or > 3650)
                 throw new ArgumentOutOfRangeException(nameof(value), "0 < cleanup start < hard cap is required");
             using var db = Open();
             Execute(db, "INSERT INTO settings(key,value) VALUES('app',$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
