@@ -136,5 +136,5 @@
 
 - `origin/main` `fbf6c85`(PR #31 포함)에서 시작했다. M2 설계안 8장 첫 단계에 맞춰 새 원본의 BGRA 픽셀에서 64×36 이내 비율 보존 회색조 셀 평균을 계산하고 `payload_fingerprints`에 원본별 한 행을 저장한다. 동일 원본 발생은 지문을 공유한다.
 - 시작 후 백그라운드 일괄 계산은 지문이 없는 M1 원본만 읽어 각 행을 독립적으로 저장한다. 취소·종료 뒤 다시 시작하면 미완료 행을 이어 계산한다. 지문은 내보내기·로그에 포함하지 않는다.
-- `StoreSelfTest.TestFingerprints`에 합성 원본 지문, 동일 원본 공유, 취소 후 재개 검사를 추가했다. 이 작업 트리에서는 `dotnet build --no-restore`가 `NETSDK1004`로 실패했고 `dotnet restore --ignore-failed-sources`가 NuGet 연결 실패 뒤 `Microsoft.Data.Sqlite`와 `Microsoft.Windows.SDK.NET.Ref`를 찾지 못해 `NU1101`로 실패했다. 따라서 빌드와 자체 점검은 아직 실행 검증되지 않았다.
+- `StoreSelfTest.TestFingerprints`에 합성 원본 지문, 동일 원본 공유, 취소 후 재개 검사를 추가했다. 초기 샌드박스에서는 NuGet 연결이 차단됐지만 허용된 권한에서 복원했다. `dotnet build DevMemoir.sln -c Debug --no-restore -v:minimal` 경고 0·오류 0, `--self-test-store` 종료 코드 0(`payloadFingerprints`, `resumableFingerprintBackfill` 참)을 확인했다. 실제 M1 사용자 자료의 일괄 계산은 수행하지 않았다.
 - 유사 묶음 테이블·갱신·UI·반복 알림, 실제 세션의 임계값 측정은 설계안 8장의 후속 단계다. M2-03 완료로 표시하지 않는다.
