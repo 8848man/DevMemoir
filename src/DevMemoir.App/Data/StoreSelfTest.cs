@@ -33,8 +33,17 @@ internal static class StoreSelfTest
         {
             var store = new AppStore(root);
             Require(!store.Settings.ConsentGranted && !store.Settings.RecordingEnabled, "Recording and consent must default off");
-            store.Settings = store.Settings with { ConsentGranted = true, RecordingEnabled = true };
-            Require(new AppStore(root).Settings.ConsentGranted, "User consent choice must survive restart");
+            Require(store.Settings.ConsentNoticeVersion == 0 && PrivacyNotice.NeedsConsent(0),
+                "Fresh and legacy settings must require the current notice");
+            store.Settings = store.Settings with
+            {
+                ConsentGranted = true, ConsentNoticeVersion = PrivacyNotice.Version, RecordingEnabled = true
+            };
+            var restartedSettings = new AppStore(root).Settings;
+            Require(restartedSettings.ConsentGranted
+                    && restartedSettings.ConsentNoticeVersion == PrivacyNotice.Version
+                    && !PrivacyNotice.NeedsConsent(restartedSettings.ConsentNoticeVersion),
+                "Accepted notice version must survive restart without asking again");
             var session = store.StartSession();
             store.RecordGap(session, "capture_failed");
             Require(store.LatestGap()?.Reason == "capture_failed", "Capture gap must be visible after failure");

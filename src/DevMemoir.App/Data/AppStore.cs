@@ -13,7 +13,7 @@ internal sealed record CaptureRow(long Id, string CapturedAt, string Trigger, st
 internal sealed record PublicationRow(long Id, string Title, string? Url, string? Keywords, string PublishedOn, int CaptureCount);
 internal sealed record CaptureGapRow(string At, string Reason);
 internal sealed record AppSettings(bool ConsentGranted, bool RecordingEnabled, bool Paused, long CleanupStartBytes, long HardCapBytes,
-    string[] ExcludedProcesses, string[] ExcludedWindowTitles);
+    string[] ExcludedProcesses, string[] ExcludedWindowTitles, int ConsentNoticeVersion = 0);
 
 internal sealed partial class AppStore
 {

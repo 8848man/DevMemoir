@@ -89,12 +89,19 @@ public partial class MainWindow : Window
         CleanupStartText.Text = (settings.CleanupStartBytes / (double)(1L << 30)).ToString("0.##");
         HardCapText.Text = (settings.HardCapBytes / (double)(1L << 30)).ToString("0.##");
         StoragePathText.Text = "로컬 자료 위치: " + _store.Root;
+        PrivacySummaryText.Text = PrivacyNotice.Text(_store.Root);
+        AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
         _loading = false;
         if (settings.RecordingEnabled && !settings.Paused)
         {
-            _sessionId = _store.StartSession();
-            _selectedSessionId = _sessionId;
-            _timer.Start();
+            if (!settings.ConsentGranted || PrivacyNotice.NeedsConsent(settings.ConsentNoticeVersion))
+                _store.Settings = settings with { Paused = true };
+            else
+            {
+                _sessionId = _store.StartSession();
+                _selectedSessionId = _sessionId;
+                _timer.Start();
+            }
         }
         if (Pages.SelectedIndex < 0) Pages.SelectedIndex = 0;
         RefreshAll();
@@ -142,15 +149,14 @@ public partial class MainWindow : Window
     {
         if (_stopping) return;
         var settings = _store.Settings;
-        if (!settings.ConsentGranted)
+        if (!settings.ConsentGranted || PrivacyNotice.NeedsConsent(settings.ConsentNoticeVersion))
         {
-            var choice = MessageBox.Show(
-                "DevMemoir가 현재 활성 창을 작업 중 반복 촬영하고 이 기기의 로컬 저장소에 보관합니다. 제외할 앱과 창은 설정에서 지정할 수 있습니다. 기록 종료를 누를 때까지 기록 선택이 유지되며, 앱을 다시 열어도 재개됩니다. 기록을 허용할까요?",
-                "화면 기록 허용", MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (choice != MessageBoxResult.Yes) return;
+            if (!PrivacyNotice.ShowConsent(this, _store.Root)) return;
+            settings = settings with { ConsentGranted = true, ConsentNoticeVersion = PrivacyNotice.Version };
         }
-        settings = settings with { ConsentGranted = true, RecordingEnabled = true, Paused = false };
+        settings = settings with { RecordingEnabled = true, Paused = false };
         _store.Settings = settings;
+        AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
         _eventInputPausedReported = false;
         _recordingEpoch++;
         if (_sessionId is null)
@@ -168,6 +174,12 @@ public partial class MainWindow : Window
     {
         var settings = _store.Settings;
         if (!settings.RecordingEnabled) return;
+        if (settings.Paused && (!settings.ConsentGranted || PrivacyNotice.NeedsConsent(settings.ConsentNoticeVersion)))
+        {
+            if (!PrivacyNotice.ShowConsent(this, _store.Root)) return;
+            settings = settings with { ConsentGranted = true, ConsentNoticeVersion = PrivacyNotice.Version };
+            AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
+        }
         _store.Settings = settings with { Paused = !settings.Paused };
         if (!_store.Settings.Paused) _eventInputPausedReported = false;
         _recordingEpoch++;
