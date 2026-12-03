@@ -122,3 +122,8 @@
 
 - `--self-test-event-pipe`가 임시 자료 폴더의 앱 창과 실제 `DevEventPipeServer`·`HandleDevEventAsync`를 사용한다. 합성 세션에서 정상 `open` 1회가 저장된 뒤, 일시정지 상태의 `open` 2회가 모두 거부되고 사건 수는 1건 그대로이며 `event_input_paused` 공백은 정확히 1건인지 SQLite에서 확인한다. 앱의 캡처 타이머는 시작하지 않고 사용자 화면·LocalAppData 자료를 사용하지 않는다.
 - `dotnet restore DevMemoir.sln`, Debug 빌드(경고 0·오류 0), `--self-test-event-pipe`와 `--self-test-store`가 종료 코드 0으로 통과했다. 이는 합성 통합 점검이며 실제 개발 세션의 조작·성능 검증은 남아 있다.
+## 2026-12-03 M1-12 개인정보 고지 첫 구현 후보
+
+- `PrivacyNotice`의 버전 1 문구를 전용 고지 창과 설정의 상시 요약이 함께 읽는다. `AppSettings.ConsentNoticeVersion`은 기존 설정에 값이 없으면 0으로 읽히도록 추가했다. 첫 기록, 일시정지 후 재개, 재시작 시 자동 재개 전에 동의·버전을 확인한다. 수집 범위 확대 버전 목록에 현재 수락 버전보다 새 버전이 있으면 재동의를 요구한다.
+- `StoreSelfTest`에 초기 버전과 수락 버전의 재시작 유지 검사를 추가했다. `git diff --check`는 통과했다. `dotnet build --no-restore`는 이 worktree의 `project.assets.json` 부재로 실패했고, `dotnet restore --ignore-failed-sources`는 NuGet 접근 불가로 `Microsoft.Data.Sqlite`와 `Microsoft.Windows.SDK.NET.Ref`를 찾지 못했다(NU1101). 따라서 빌드와 UI 실행 검증은 아직 못 했다.
+- 합성 데이터로 고지 거절 시 기록 0건, 수락 뒤 재시작 유지, 수집 범위 확대 버전의 재동의를 실행해 확인해야 한다. 실제 개발 세션의 M1 가치 시험은 별개로 남아 있다.

@@ -421,6 +421,10 @@
                             <TextBlock x:Name="StorageText" Foreground="#687289" FontSize="11" Margin="0,18,0,0"/>
                             <TextBlock x:Name="StoragePathText" Foreground="#687289" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
                             <TextBlock Text="기본 5/10 GB는 기술 검증 전 임시 프리셋입니다. 모니터 전체로 자동 전환하지 않습니다." Foreground="#687289" FontSize="11" TextWrapping="Wrap" Margin="0,17,0,0"/>
+                            <Separator Margin="0,22,0,18"/>
+                            <TextBlock Text="개인정보 요약" FontSize="17" FontWeight="Bold"/>
+                            <TextBlock x:Name="AcceptedNoticeVersionText" Foreground="#687289" Margin="0,6,0,8"/>
+                            <TextBlock x:Name="PrivacySummaryText" TextWrapping="Wrap" FontSize="12"/>
                         </StackPanel>
                     </Border></ScrollViewer>
                     </Grid>
