@@ -88,6 +88,7 @@ public partial class MainWindow : Window
         ExcludedWindowsText.Text = string.Join(Environment.NewLine, settings.ExcludedWindowTitles ?? []);
         CleanupStartText.Text = (settings.CleanupStartBytes / (double)(1L << 30)).ToString("0.##");
         HardCapText.Text = (settings.HardCapBytes / (double)(1L << 30)).ToString("0.##");
+        CleanupCandidateDaysText.Text = settings.CleanupCandidateDays.ToString();
         StoragePathText.Text = "로컬 자료 위치: " + _store.Root;
         PrivacySummaryText.Text = PrivacyNotice.Text(_store.Root);
         AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
@@ -486,6 +487,17 @@ public partial class MainWindow : Window
         var usedGb = _store.UsedBytes() / (double)(1L << 30);
         StorageText.Text = $"자료 사용량: {usedGb:0.00} GB  ·  삭제 시작 {settings.CleanupStartBytes / (double)(1L << 30):0.##} GB  ·  최대 {settings.HardCapBytes / (double)(1L << 30):0.##} GB";
         HeroStorage.Text = $"{usedGb:0.00} GB";
+        var cleanupCandidates = _store.ListCleanupCandidates(settings.CleanupCandidateDays);
+        CleanupCandidateList.ItemsSource = cleanupCandidates;
+        var overStart = _store.UsedBytes() > settings.CleanupStartBytes;
+        CleanupCandidateNotice.Text = cleanupCandidates.Count == 0
+            ? $"기준 {settings.CleanupCandidateDays}일에 해당하는 세션이 없습니다."
+            : $"정리 후보 {cleanupCandidates.Count}개 · 자동 삭제하지 않습니다.";
+        if (overStart && cleanupCandidates.Count > 0)
+            CleanupCandidateNotice.Text += " 만료 원본 정리 후에도 삭제 시작 용량을 넘으면 이 목록을 확인하세요.";
+        CleanupTimelineNotice.Visibility = overStart && cleanupCandidates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CleanupTimelineLink.Visibility = CleanupTimelineNotice.Visibility;
+        CleanupTimelineNotice.Text = "삭제 시작 용량을 넘었습니다. 오래된 미분류 세션을 확인할 수 있습니다.";
         RefreshDetailRelations();
         _refreshing = false;
         RefreshStatus();
@@ -1095,5 +1107,73 @@ public partial class MainWindow : Window
         var count = _store.CleanupExpired(_store.Settings.CleanupStartBytes);
         RefreshAll();
         SetStatus(count + "개 만료 원본을 정리했습니다. 미발행 원본은 유지했습니다.");
+    }
+
+    private void ShowCleanupCandidatesClicked(object sender, RoutedEventArgs e)
+    {
+        Pages.SelectedIndex = 3;
+        CleanupCandidateList.Focus();
+    }
+
+    private void SaveCleanupCandidateDaysClicked(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(CleanupCandidateDaysText.Text, out var days) || days is < 1 or > 3650)
+        {
+            MessageBox.Show(this, "기준일은 1~3650일로 입력해 주세요.");
+            return;
+        }
+        _store.Settings = _store.Settings with { CleanupCandidateDays = days };
+        RefreshAll();
+        SetStatus($"미분류 세션 정리 기준을 {days}일로 저장했습니다.");
+    }
+
+    private void DeleteCleanupCandidatesClicked(object sender, RoutedEventArgs e)
+    {
+        if (_capturing)
+        {
+            MessageBox.Show(this, "현재 장면 저장이 끝난 뒤 다시 시도해 주세요.");
+            return;
+        }
+        var selected = CleanupCandidateList.SelectedItems.Cast<CleanupCandidateRow>().ToList();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show(this, "삭제할 세션을 선택해 주세요.");
+            return;
+        }
+        var eligible = _store.ListCleanupCandidates(_store.Settings.CleanupCandidateDays)
+            .Select(s => s.Id).ToHashSet();
+        if (selected.Any(s => s.Id == _sessionId || !eligible.Contains(s.Id)))
+        {
+            RefreshAll();
+            MessageBox.Show(this, "관계 또는 기준이 바뀐 세션이 있습니다. 목록을 다시 확인해 주세요.");
+            return;
+        }
+        var scenes = selected.Sum(s => s.CaptureCount);
+        var events = selected.Sum(s => s.EventCount);
+        var message = $"선택한 세션 {selected.Count}개와 장면 {scenes}장, 개발 사건 {events}건을 삭제할까요?\n\n" +
+            "프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 발행 기록의 제목과 링크는 남습니다.";
+        if (MessageBox.Show(this, message, "미분류 세션 일괄 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            // Recheck after the confirmation dialog in case relations changed while it was open.
+            eligible = _store.ListCleanupCandidates(_store.Settings.CleanupCandidateDays).Select(s => s.Id).ToHashSet();
+            if (selected.Any(s => s.Id == _sessionId || !eligible.Contains(s.Id)))
+            {
+                RefreshAll();
+                MessageBox.Show(this, "관계 또는 기준이 바뀐 세션이 있습니다. 삭제하지 않았습니다.");
+                return;
+            }
+            var removed = 0;
+            foreach (var candidate in selected) removed += _store.DeleteSession(candidate.Id);
+            _selectedSessionId = null;
+            RefreshAll();
+            SetStatus($"세션 {selected.Count}개와 장면 {removed}장을 삭제했습니다.");
+        }
+        catch (Exception ex) when (ex is IOException or SqliteException)
+        {
+            RefreshAll();
+            MessageBox.Show(this, "세션 삭제에 실패했습니다: " + ex.Message);
+        }
     }
 }
