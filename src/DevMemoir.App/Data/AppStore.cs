@@ -9,11 +9,20 @@ internal sealed record CaptureRow(long Id, string CapturedAt, string Trigger, st
     string? PayloadPath, string? Caption, int? SelectedOrder, string? SessionId)
 {
     public string TimeLabel => DateTimeOffset.Parse(CapturedAt).LocalDateTime.ToString("HH:mm");
+    public long? SimilarityGroupId { get; init; }
+    public int SimilarityCount { get; init; }
+    public int SimilarityPayloadCount { get; init; }
+    public string? SimilarityTimeRange { get; init; }
+    public bool IsSimilarityRepresentative { get; init; }
+    public bool HasSimilarityGroup => SimilarityGroupId is not null;
+    public bool IsSimilarityExpanded { get; init; }
+    public IReadOnlyList<CaptureRow> SimilarityMembers { get; init; } = [];
 }
 internal sealed record PublicationRow(long Id, string Title, string? Url, string? Keywords, string PublishedOn, int CaptureCount);
 internal sealed record CaptureGapRow(string At, string Reason);
 internal sealed record AppSettings(bool ConsentGranted, bool RecordingEnabled, bool Paused, long CleanupStartBytes, long HardCapBytes,
-    string[] ExcludedProcesses, string[] ExcludedWindowTitles, int ConsentNoticeVersion = 0, int CleanupCandidateDays = 90);
+    string[] ExcludedProcesses, string[] ExcludedWindowTitles, int ConsentNoticeVersion = 0, int CleanupCandidateDays = 90,
+    bool RepeatAlertEnabled = true, int RepeatAlertCount = 10, double SimilarityThreshold = 0.05);
 
 internal sealed partial class AppStore
 {
@@ -73,6 +82,7 @@ internal sealed partial class AppStore
             """);
         InitializeCatalog(db);
         InitializeDevEvents(db);
+        InitializeSimilarity(db);
         using (var columns = db.CreateCommand())
         {
             columns.CommandText = "PRAGMA table_info(sessions)";
@@ -121,7 +131,9 @@ internal sealed partial class AppStore
         set
         {
             if (value.CleanupStartBytes <= 0 || value.HardCapBytes <= value.CleanupStartBytes
-                || value.CleanupCandidateDays is < 1 or > 3650)
+                || value.CleanupCandidateDays is < 1 or > 3650
+                || value.RepeatAlertCount is < 3 or > 120
+                || !double.IsFinite(value.SimilarityThreshold) || value.SimilarityThreshold is < 0 or > 1)
                 throw new ArgumentOutOfRangeException(nameof(value), "0 < cleanup start < hard cap is required");
             using var db = Open();
             Execute(db, "INSERT INTO settings(key,value) VALUES('app',$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -230,6 +242,8 @@ internal sealed partial class AppStore
             capture.Parameters.AddWithValue("$hash", key);
             var id = (long)capture.ExecuteScalar()!;
             transaction.Commit();
+            try { UpdateSimilarity(id); }
+            catch (Exception) { /* Derived groups are repaired by the restartable backfill. */ }
             return (id, newPayload);
         }
         catch
@@ -376,6 +390,7 @@ internal sealed partial class AppStore
             remove.ExecuteNonQuery();
         }
         tx.Commit();
+        RepairSimilarityAfterDeletion();
         if (hash is not null) DeleteUnreferencedPayload(db, hash);
     }
 
