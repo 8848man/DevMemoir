@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using DevMemoir.App.Capture;
@@ -20,6 +21,7 @@ public partial class MainWindow : Window
     [StructLayout(LayoutKind.Sequential)]
     private struct LastInputInfo { public uint Size; public uint Time; }
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
+    [DllImport("user32.dll")] private static extern bool FlashWindow(IntPtr handle, bool invert);
 
     private static readonly string OwnProcessName = GetOwnProcessName();
     private readonly AppStore _store;
@@ -38,6 +40,9 @@ public partial class MainWindow : Window
     private bool _stopping;
     private bool _recordingActive;
     private bool _wasIdle;
+    private bool _excludedRun;
+    private long? _expandedSimilarityGroup;
+    private readonly RepeatAlertTracker _repeatAlerts = new();
     private readonly MouseClickHook _mouseHook;
     private DateTimeOffset _lastCaptureAt = DateTimeOffset.MinValue;
     private DateTimeOffset _clickDue = DateTimeOffset.MaxValue;
@@ -52,6 +57,7 @@ public partial class MainWindow : Window
     private string? _selectedSessionId;
     private long? _detailProjectId;
     private long? _detailCaptureId;
+    private CaptureRow? _detailRow;
     private bool _refreshing;
     private int _recordingEpoch;
     private bool _loading;
@@ -92,6 +98,9 @@ public partial class MainWindow : Window
         CleanupStartText.Text = (settings.CleanupStartBytes / (double)(1L << 30)).ToString("0.##");
         HardCapText.Text = (settings.HardCapBytes / (double)(1L << 30)).ToString("0.##");
         CleanupCandidateDaysText.Text = settings.CleanupCandidateDays.ToString();
+        RepeatAlertEnabledCheck.IsChecked = settings.RepeatAlertEnabled;
+        RepeatAlertCountText.Text = settings.RepeatAlertCount.ToString();
+        SimilarityThresholdText.Text = (settings.SimilarityThreshold * 100).ToString("0.##");
         StoragePathText.Text = "로컬 자료 위치: " + _store.Root;
         PrivacySummaryText.Text = PrivacyNotice.Text(_store.Root);
         AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
@@ -126,6 +135,12 @@ public partial class MainWindow : Window
                 SetStatus(result.Completed == result.Total
                     ? $"기존 장면 지문 계산 완료 · {result.Completed}/{result.Total}"
                     : $"기존 장면 지문 일부를 계산하지 못했습니다 · {result.Completed}/{result.Total}");
+            if (!_fingerprintBackfillCancellation.IsCancellationRequested)
+            {
+                await Task.Run(() => _store.BackfillSimilarity(_fingerprintBackfillCancellation.Token));
+                if (IsActive) RefreshAll();
+                else _captureViewDirty = true;
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception) { SetStatus("기존 장면 지문 계산을 마치지 못했습니다. 다음 시작 때 이어 합니다."); }
@@ -163,6 +178,8 @@ public partial class MainWindow : Window
             return;
         }
         _recordingEpoch++;
+        _repeatAlerts.ResetRun();
+        RepeatAlertBanner.Visibility = Visibility.Collapsed;
         _timer.Stop();
         _mouseHook.Stop();
         _eventPipe?.Dispose();
@@ -185,6 +202,7 @@ public partial class MainWindow : Window
         _recordingEpoch++;
         if (_sessionId is null)
         {
+            _repeatAlerts.ResetSession();
             _sessionId = _store.StartSession();
             _selectedSessionId = _sessionId;
         }
@@ -205,6 +223,9 @@ public partial class MainWindow : Window
             AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
         }
         _store.Settings = settings with { Paused = !settings.Paused };
+        if (_store.Settings.Paused) _store.RecordGap(_sessionId, "manual_paused");
+        _repeatAlerts.ResetRun();
+        RepeatAlertBanner.Visibility = Visibility.Collapsed;
         if (!_store.Settings.Paused) _eventInputPausedReported = false;
         _recordingEpoch++;
         if (_store.Settings.Paused) _timer.Stop();
@@ -226,6 +247,8 @@ public partial class MainWindow : Window
         _recordingEpoch++;
         _store.Settings = _store.Settings with { RecordingEnabled = false, Paused = false };
         _eventInputPausedReported = false;
+        _repeatAlerts.ResetSession();
+        RepeatAlertBanner.Visibility = Visibility.Collapsed;
         StartButton.IsEnabled = false;
         PauseButton.IsEnabled = false;
         StopButton.IsEnabled = false;
@@ -265,6 +288,8 @@ public partial class MainWindow : Window
         var window = ForegroundWindow.Current();
         if (window is null || window.ProcessName.Equals(OwnProcessName, StringComparison.OrdinalIgnoreCase))
         {
+            if (!_excludedRun && _lastWindow != IntPtr.Zero) _store.RecordGap(_sessionId, "inactive_window");
+            _excludedRun = true;
             _lastWindow = IntPtr.Zero;
             return;
         }
@@ -272,14 +297,19 @@ public partial class MainWindow : Window
         if (!settings.RecordingEnabled || settings.Paused) return;
         if ((settings.ExcludedProcesses ?? []).Contains(window.ProcessName, StringComparer.OrdinalIgnoreCase))
         {
+            if (!_excludedRun) _store.RecordGap(_sessionId, "excluded_window");
+            _excludedRun = true;
             SetStatus($"기록 중 · {window.ProcessName} 앱 제외됨. 설정에서 제외 목록을 확인하세요.");
             return;
         }
         if (CaptureExclusion.Matches(window, settings))
         {
+            if (!_excludedRun) _store.RecordGap(_sessionId, "excluded_window");
+            _excludedRun = true;
             SetStatus("기록 중 · 현재 창 제외됨. 설정에서 제외 목록을 확인하세요.");
             return;
         }
+        _excludedRun = false;
         var now = DateTimeOffset.UtcNow;
         var idle = IdleTime();
         string? trigger = null;
@@ -363,23 +393,23 @@ public partial class MainWindow : Window
             var currentWindow = ForegroundWindow.Current();
             if (epoch != _recordingEpoch || !latest.RecordingEnabled || latest.Paused
                 || !CaptureExclusion.CanSave(window, currentWindow, latest)) return;
-            var saved = await Task.Run<bool?>(() =>
+            var saved = await Task.Run<(bool? Success, long? Id)>(() =>
             {
                 if (_store.UsedBytes() + png.Length >= settings.HardCapBytes)
                 {
                     _store.CleanupExpired(settings.CleanupStartBytes);
-                    if (_store.UsedBytes() + png.Length >= settings.HardCapBytes) return false;
+                    if (_store.UsedBytes() + png.Length >= settings.HardCapBytes) return (false, null);
                 }
                 // The title and foreground window may change while quota cleanup runs.
                 var saveWindow = ForegroundWindow.Current();
                 var saveSettings = _store.Settings;
                 if (!saveSettings.RecordingEnabled || saveSettings.Paused
-                    || !CaptureExclusion.CanSave(window, saveWindow, saveSettings)) return null;
-                _store.SaveCapture(session, saveWindow!, trigger, png, identity);
-                return true;
+                    || !CaptureExclusion.CanSave(window, saveWindow, saveSettings)) return (null, null);
+                var row = _store.SaveCapture(session, saveWindow!, trigger, png, identity);
+                return (true, row.Id);
             });
-            if (saved is null) return;
-            if (saved == false)
+            if (saved.Success is null) return;
+            if (saved.Success == false)
             {
                 if (epoch != _recordingEpoch) return;
                 PauseForFailure("새 장면을 저장할 용량이 부족합니다.", "quota_reached");
@@ -387,6 +417,9 @@ public partial class MainWindow : Window
             }
             _lastPixels[window.Handle] = identity.PixelHash;
             _lastCaptureAt = DateTimeOffset.UtcNow;
+            if (saved.Id is long capturedId && epoch == _recordingEpoch
+                && _store.Settings is { RecordingEnabled: true, Paused: false })
+                CheckRepeatAlert(capturedId);
             SetStatus("기록 중 · 마지막 장면 " + DateTime.Now.ToString("HH:mm:ss") + " · " + trigger);
             if (IsActive) RefreshAll();
             else _captureViewDirty = true;
@@ -416,6 +449,45 @@ public partial class MainWindow : Window
     }
 
     private void SetStatus(string message) => StatusText.Text = message;
+
+    private void CheckRepeatAlert(long captureId)
+    {
+        try
+        {
+            var settings = _store.Settings;
+            var groupId = _store.SimilarityGroupForCapture(captureId);
+            var count = groupId is null ? 0 : _store.SimilarityGroupSize(groupId.Value);
+            if (!_repeatAlerts.ShouldNotify(groupId, count, settings.RepeatAlertCount, settings.RepeatAlertEnabled)) return;
+            var first = _store.ListSimilarityMembers(groupId.GetValueOrDefault()).FirstOrDefault();
+            var since = first is null ? "" : DateTimeOffset.Parse(first.CapturedAt).LocalDateTime.ToString("HH:mm");
+            RepeatAlertText.Text = $"같은 화면이 {_repeatAlerts.CurrentThreshold}회 연속 기록됐습니다({since}부터). 계속 기록할까요, 일시정지할까요? 지금까지의 장면은 지워지지 않습니다.";
+            SuppressRepeatCheck.IsChecked = false;
+            RepeatAlertBanner.Visibility = Visibility.Visible;
+            FlashWindow(new WindowInteropHelper(this).Handle, true);
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or InvalidOperationException)
+        {
+            // An optional alert must not turn a successfully stored capture into a recording failure.
+            SetStatus("장면은 저장됐지만 반복 알림을 계산하지 못했습니다. 다음 기록에서 다시 시도합니다.");
+        }
+    }
+
+    private void ContinueRepeatClicked(object sender, RoutedEventArgs e)
+    {
+        _repeatAlerts.Continue(SuppressRepeatCheck.IsChecked == true);
+        RepeatAlertBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void PauseRepeatClicked(object sender, RoutedEventArgs e)
+    {
+        _repeatAlerts.Continue(SuppressRepeatCheck.IsChecked == true);
+        _store.Settings = _store.Settings with { Paused = true };
+        _store.RecordGap(_sessionId, "repeat_paused");
+        _recordingEpoch++;
+        _timer.Stop();
+        RepeatAlertBanner.Visibility = Visibility.Collapsed;
+        RefreshStatus();
+    }
 
     private void RefreshStatus()
     {
@@ -462,8 +534,14 @@ public partial class MainWindow : Window
         var totalCaptures = _selectedSessionId is string selectedSid ? _store.CountCapturesForSession(selectedSid) : 0;
         if (_galleryPage > 0 && _galleryPage * GalleryPageSize >= totalCaptures)
             _galleryPage = Math.Max(0, (totalCaptures - 1) / GalleryPageSize);
-        _rows = _selectedSessionId is string sid ? _store.ListCapturesForSessionPage(sid, GalleryPageSize, _galleryPage * GalleryPageSize) : [];
-        var visible = _rows;
+        _rows = _selectedSessionId is string sid
+            ? _store.DecorateSimilarity(_store.ListCapturesForSessionPage(sid, GalleryPageSize, _galleryPage * GalleryPageSize)) : [];
+        var visible = _rows.Where(row => row.SimilarityGroupId is null || row.IsSimilarityRepresentative
+            || (!_rows.Any(other => other.SimilarityGroupId == row.SimilarityGroupId && other.IsSimilarityRepresentative)
+                && _rows.First(other => other.SimilarityGroupId == row.SimilarityGroupId).Id == row.Id))
+            .Select(row => row.SimilarityGroupId is long groupId && groupId == _expandedSimilarityGroup
+                ? row with { IsSimilarityExpanded = true, SimilarityMembers = _store.ListSimilarityMembers(groupId) }
+                : row).ToList();
         TimelineList.ItemsSource = visible;
         CountText.Text = $"{totalCaptures}건 · {(_rows.Count == 0 ? 0 : _galleryPage * GalleryPageSize + 1)}–{_galleryPage * GalleryPageSize + _rows.Count} 표시";
         PreviousGalleryPageButton.IsEnabled = _galleryPage > 0;
@@ -801,12 +879,69 @@ public partial class MainWindow : Window
     private void TimelineSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var row = TimelineList.SelectedItem as CaptureRow;
+        if (_refreshing) return;
+        OpenCaptureDetail(row);
+    }
+
+    private void ToggleSimilarityClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: long groupId }) return;
+        _expandedSimilarityGroup = _expandedSimilarityGroup == groupId ? null : groupId;
+        RefreshAll();
+        e.Handled = true;
+    }
+
+    private void ShowSimilarityMemberClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CaptureRow row }) return;
+        OpenCaptureDetail(row);
+        e.Handled = true;
+    }
+
+    private void ShowSimilarityGroupClicked(object sender, RoutedEventArgs e)
+    {
+        if (_detailRow?.SimilarityGroupId is not long groupId) return;
+        _expandedSimilarityGroup = groupId;
+        HideDetail();
+        RefreshAll();
+    }
+
+    private void SetSimilarityRepresentativeClicked(object sender, RoutedEventArgs e)
+    {
+        if (_detailRow?.SimilarityGroupId is not long groupId) return;
+        _store.SetSimilarityRepresentative(groupId, _detailRow.Id);
+        _expandedSimilarityGroup = groupId;
+        RefreshAll();
+    }
+
+    private void SplitSimilarityClicked(object sender, RoutedEventArgs e)
+    {
+        if (_detailRow?.SimilarityGroupId is not long groupId) return;
+        _store.SplitSimilarity(groupId, _detailRow.Id);
+        CloseDetail();
+        RefreshAll();
+    }
+
+    private void UngroupSimilarityClicked(object sender, RoutedEventArgs e)
+    {
+        if (_detailRow?.SimilarityGroupId is not long groupId) return;
+        _store.UngroupSimilarity(groupId);
+        _expandedSimilarityGroup = null;
+        CloseDetail();
+        RefreshAll();
+    }
+
+    private void OpenCaptureDetail(CaptureRow? row)
+    {
         if (!_refreshing && row?.Id != _detailCaptureId) _detailProjectId = null;
+        _detailRow = row;
         _detailCaptureId = row?.Id;
         DetailTitle.Text = row?.WindowTitle ?? "장면을 선택하세요.";
         DetailMeta.Text = row is null ? "" : $"{row.AppName} · {row.Trigger} · {DateTimeOffset.Parse(row.CapturedAt).LocalDateTime:g}";
         CaptionText.Text = row?.Caption ?? "";
         DetailImage.Source = row is null ? null : LoadImage(row.PayloadPath);
+        DetailSimilarityPanel.Visibility = row?.SimilarityGroupId is null ? Visibility.Collapsed : Visibility.Visible;
+        DetailSimilarityLink.Content = row?.SimilarityGroupId is null ? "" : $"유사 장면 {row.SimilarityCount}개 · 묶음 펼치기";
         if (!_refreshing)
         {
             if (row is null) HideDetail();
@@ -837,6 +972,7 @@ public partial class MainWindow : Window
     private void CloseDetail()
     {
         HideDetail();
+        _detailRow = null;
         TimelineList.SelectedItem = null;
     }
 
@@ -845,7 +981,7 @@ public partial class MainWindow : Window
 
     private void RefreshDetailRelations()
     {
-        var captureId = (TimelineList.SelectedItem as CaptureRow)?.Id;
+        var captureId = _detailRow?.Id;
         if (captureId is null)
         {
             DetailProjectList.ItemsSource = null;
@@ -891,7 +1027,7 @@ public partial class MainWindow : Window
 
     private void CreateDetailProjectClicked(object sender, RoutedEventArgs e)
     {
-        if (TimelineList.SelectedItem is not CaptureRow) return;
+        if (_detailRow is null) return;
         try
         {
             _detailProjectId = _store.AddProject(DetailNewProjectName.Text);
@@ -903,7 +1039,7 @@ public partial class MainWindow : Window
 
     private void ToggleProjectCaptureClicked(object sender, RoutedEventArgs e)
     {
-        if (_detailProjectId is not long projectId || TimelineList.SelectedItem is not CaptureRow capture) return;
+        if (_detailProjectId is not long projectId || _detailRow is not CaptureRow capture) return;
         var relation = _store.ListProjectRelations(capture.Id).FirstOrDefault(p => p.Id == projectId);
         if (relation is null) return;
         _store.SetProjectCapture(projectId, capture.Id, !relation.Direct);
@@ -913,7 +1049,7 @@ public partial class MainWindow : Window
     private void ToggleContentCaptureClicked(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: ContentRelationRow content }
-            || TimelineList.SelectedItem is not CaptureRow capture || content.Published) return;
+            || _detailRow is not CaptureRow capture || content.Published) return;
         if (content.ContainsCapture) _store.RemoveCaptureFromContent(content.Id, capture.Id);
         else _store.AddCaptureToContent(content.Id, capture.Id);
         RefreshAll();
@@ -939,18 +1075,18 @@ public partial class MainWindow : Window
     }
 
     private CaptureRow? ActiveCapture() => Pages.SelectedIndex == 1
-        ? BundleList.SelectedItem as CaptureRow : TimelineList.SelectedItem as CaptureRow;
+        ? BundleList.SelectedItem as CaptureRow : _detailRow;
 
     private void CaptionChanged(object sender, TextChangedEventArgs e)
     {
         if (_refreshing || _loading) return;
-        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (_detailRow is not CaptureRow row) return;
         _store.SetCaption(row.Id, CaptionText.Text);
     }
 
     private void SelectCaptureClicked(object sender, RoutedEventArgs e)
     {
-        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (_detailRow is not CaptureRow row) return;
         if (_selectedContentId is null)
         {
             _selectedProjectId = _store.AddProject("미분류");
@@ -990,7 +1126,7 @@ public partial class MainWindow : Window
 
     private void ExcludeAppClicked(object sender, RoutedEventArgs e)
     {
-        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (_detailRow is not CaptureRow row) return;
         var settings = _store.Settings;
         _store.Settings = settings with { ExcludedProcesses = (settings.ExcludedProcesses ?? []).Append(row.AppName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
         ExcludedAppsText.Text = string.Join(", ", _store.Settings.ExcludedProcesses);
@@ -999,7 +1135,7 @@ public partial class MainWindow : Window
 
     private void ExcludeWindowClicked(object sender, RoutedEventArgs e)
     {
-        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (_detailRow is not CaptureRow row) return;
         var settings = _store.Settings;
         _store.Settings = settings with { ExcludedWindowTitles = (settings.ExcludedWindowTitles ?? []).Append(row.WindowTitle).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
         ExcludedWindowsText.Text = string.Join(Environment.NewLine, _store.Settings.ExcludedWindowTitles);
@@ -1008,10 +1144,11 @@ public partial class MainWindow : Window
 
     private void DeleteCaptureClicked(object sender, RoutedEventArgs e)
     {
-        if (TimelineList.SelectedItem is not CaptureRow row) return;
+        if (_detailRow is not CaptureRow row) return;
         if (MessageBox.Show("이 장면을 삭제할까요? 발행 기록의 링크와 제목은 유지됩니다. 이미 내보낸 사본은 별도로 남습니다.", "삭제 확인",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         _store.DeleteCapture(row.Id);
+        CloseDetail();
         RefreshAll();
     }
 
@@ -1099,12 +1236,19 @@ public partial class MainWindow : Window
         SetStatus("발행 링크를 복사했습니다.");
     }
 
-    private void SaveSettingsClicked(object sender, RoutedEventArgs e)
+    private async void SaveSettingsClicked(object sender, RoutedEventArgs e)
     {
         if (!double.TryParse(CleanupStartText.Text, out var start) || !double.TryParse(HardCapText.Text, out var cap)
             || start <= 0 || cap <= start || cap > 100_000)
         {
             MessageBox.Show("0 < 삭제 시작 용량 < 최대 자료 용량으로 입력해 주세요.");
+            return;
+        }
+        if (!int.TryParse(RepeatAlertCountText.Text, out var repeatCount) || repeatCount is < 3 or > 120
+            || !double.TryParse(SimilarityThresholdText.Text, out var thresholdPercent)
+            || !double.IsFinite(thresholdPercent) || thresholdPercent is < 0 or > 100)
+        {
+            MessageBox.Show("반복 횟수는 3–120, 유사 묶음 기준은 0–100%로 입력해 주세요.");
             return;
         }
         var old = _store.Settings;
@@ -1113,8 +1257,18 @@ public partial class MainWindow : Window
             CleanupStartBytes = checked((long)(start * (1L << 30))),
             HardCapBytes = checked((long)(cap * (1L << 30))),
             ExcludedProcesses = ExcludedAppsText.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            ExcludedWindowTitles = ExcludedWindowsText.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            ExcludedWindowTitles = ExcludedWindowsText.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            RepeatAlertEnabled = RepeatAlertEnabledCheck.IsChecked == true,
+            RepeatAlertCount = repeatCount,
+            SimilarityThreshold = thresholdPercent / 100
         };
+        if (!(_store.Settings.RepeatAlertEnabled)) RepeatAlertBanner.Visibility = Visibility.Collapsed;
+        if (Math.Abs(old.SimilarityThreshold - _store.Settings.SimilarityThreshold) > 0.000001)
+        {
+            SetStatus("유사 묶음을 다시 계산 중입니다.");
+            try { await Task.Run(() => _store.RebuildAutomaticSimilarity(_fingerprintBackfillCancellation.Token)); }
+            catch (Exception ex) { SetStatus("유사 묶음 재계산 실패: " + ex.Message); }
+        }
         _store.CleanupExpired(_store.Settings.CleanupStartBytes);
         RefreshAll();
         if (_store.UsedBytes() >= _store.Settings.HardCapBytes)
