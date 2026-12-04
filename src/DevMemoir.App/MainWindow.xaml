@@ -198,7 +198,7 @@
                                     <Button Content="← 세션 목록" HorizontalAlignment="Left" Click="SessionBackClicked" Margin="0,0,0,10"/>
                                     <TextBlock x:Name="SessionHeading" FontSize="18" FontWeight="Bold"/>
                                     <TextBlock x:Name="SessionTimeText" Foreground="#687289" FontSize="11" Margin="0,4,0,9"/>
-                                    <WrapPanel Margin="0,0,0,10"><TextBox x:Name="SessionTitleEdit" Width="210" ToolTip="세션 제목" Margin="0,0,7,0"/><Button Content="제목 저장" Click="SaveSessionTitleClicked"/><Button Content="프로젝트에 연결" Click="AssignSessionProjectsClicked"/><Button x:Name="DeleteSessionButton" Content="세션 삭제" Foreground="#B64B54" Click="DeleteSessionClicked"/></WrapPanel>
+                                    <WrapPanel Margin="0,0,0,10"><TextBox x:Name="SessionTitleEdit" Width="210" ToolTip="세션 제목" Margin="0,0,7,0"/><Button Content="제목 저장" Click="SaveSessionTitleClicked"/><Button Content="프로젝트에 연결" Click="AssignSessionProjectsClicked"/><Button Content="세션 정제" Click="RefineSessionClicked"/><Button Content="선택 장면 정제" Click="RefineSelectionClicked"/><Button x:Name="DeleteSessionButton" Content="세션 삭제" Foreground="#B64B54" Click="DeleteSessionClicked"/></WrapPanel>
                                     <TextBlock Text="캡처 장면" FontWeight="Bold" FontSize="16"/>
                                     <TextBlock x:Name="CountText" Text="0건" Foreground="#687289" FontSize="11" Margin="0,5,0,12"/>
                                     <TextBlock x:Name="GapText" Text="" Foreground="#B45C28" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
@@ -207,7 +207,7 @@
                                     <Button x:Name="PreviousGalleryPageButton" Content="이전 100장" Click="PreviousGalleryPageClicked" Margin="0,0,8,0"/>
                                     <Button x:Name="NextGalleryPageButton" Content="다음 100장" Click="NextGalleryPageClicked"/>
                                 </StackPanel>
-                                <ListBox x:Name="TimelineList" SelectionChanged="TimelineSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox x:Name="TimelineList" SelectionMode="Extended" SelectionChanged="TimelineSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                     <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
                                     <ListBox.ItemTemplate><DataTemplate>
                                         <Border x:Name="ShotCard" Width="220" Margin="0,0,11,12" BorderBrush="#E4E8F0" BorderThickness="1" CornerRadius="10" Background="White" RenderTransformOrigin="0.5,0.5">
@@ -395,6 +395,8 @@
                             <Border x:Name="ContentEditorSurface" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource Surface}" Padding="20">
                                 <ScrollViewer><StackPanel>
                                     <TextBlock Text="콘텐츠 장면" FontWeight="Bold" FontSize="16"/>
+                                    <WrapPanel Margin="0,8,0,0"><Button Content="정제" Click="RefineContentClicked"/><Button x:Name="RefineRerunButton" Content="다시 실행" Click="RefineRerunClicked" Visibility="Collapsed"/></WrapPanel>
+                                    <TextBlock x:Name="RefineHistoryText" TextWrapping="Wrap" Foreground="#6259E8" Margin="0,4,0,0"/>
                                     <TextBlock Text="선택한 장면의 콘텐츠 캡션" Margin="0,14,0,5"/>
                                     <TextBox x:Name="ContentCaptionText" Height="66" AcceptsReturn="True" TextWrapping="Wrap" TextChanged="ContentCaptionChanged"/>
                                     <WrapPanel Margin="0,14,0,0">
@@ -477,6 +479,26 @@
                     </Grid>
                 </TabItem>
             </TabControl>
+            <Border x:Name="RefineScrim" Grid.RowSpan="3" Panel.ZIndex="5" Visibility="Collapsed" Background="#66121B2B"/>
+            <Border x:Name="RefineSidebar" Grid.RowSpan="3" Panel.ZIndex="6" Visibility="Collapsed" HorizontalAlignment="Right" Width="480" Background="White" Padding="22">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                    <DockPanel><Button Content="×" DockPanel.Dock="Right" Click="CloseRefineClicked"/><TextBlock Text="이미지 정제" FontSize="18" FontWeight="Bold"/></DockPanel>
+                    <TextBlock x:Name="RefineInputText" Margin="0,12,0,8" TextWrapping="Wrap"/>
+                    <CheckBox x:Name="RefineCurrentInputCheck" Content="현재 입력으로 다시 읽기" Visibility="Collapsed" Checked="RefineCurrentInputChanged" Unchecked="RefineCurrentInputChanged" Margin="0,0,0,8"/>
+                    <TextBlock Text="프로젝트"/><ComboBox x:Name="RefineProjectCombo" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="RefineChanged" Margin="0,4,0,8"/>
+                    <TextBlock Text="새 콘텐츠 제목"/><TextBox x:Name="RefineTitleText" TextChanged="RefineChanged" Margin="0,4,0,8"/>
+                    <TextBlock Text="1단계 · 생략"/><ComboBox x:Name="RefineOmitCombo" SelectionChanged="RefineChanged" Margin="0,4,0,8"><ComboBoxItem Content="없음" Tag=""/><ComboBoxItem Content="반복 화면은 대표 1장만" Tag="representative"/><ComboBoxItem Content="기다린 화면 빼기" Tag="idle"/><ComboBoxItem Content="앱 바뀔 때만 남기기" Tag="app-change"/></ComboBox>
+                    <ComboBox x:Name="RefineOmitModeCombo" SelectionChanged="RefineChanged" Margin="0,0,0,8"/>
+                    <CheckBox x:Name="RefineKeepIdleCheck" Content="기다린 구간 마지막 장 남기기" Checked="RefineChanged" Unchecked="RefineChanged" Margin="0,0,0,8"/>
+                    <TextBlock Text="2단계 · 묶기"/><ComboBox x:Name="RefineGroupCombo" SelectionChanged="RefineChanged" Margin="0,4,0,8"><ComboBoxItem Content="없음" Tag=""/><ComboBoxItem Content="N장으로 줄이기" Tag="reduce"/><ComboBoxItem Content="작업 화면별로 나누기" Tag="split-screen"/></ComboBox>
+                    <ComboBox x:Name="RefineGroupModeCombo" SelectionChanged="RefineChanged" Margin="0,0,0,8"/>
+                    <WrapPanel><TextBlock x:Name="RefineCountLabel" Text="N" VerticalAlignment="Center"/><TextBox x:Name="RefineCountText" Width="55" Text="10" TextChanged="RefineChanged" Margin="8,0,12,0"/><TextBlock x:Name="RefineMaxLabel" Text="최대 묶음" VerticalAlignment="Center"/><TextBox x:Name="RefineMaxText" Width="55" Text="12" TextChanged="RefineChanged" Margin="8,0,0,0"/></WrapPanel>
+                    <TextBlock x:Name="RefinePreviewText" FontWeight="Bold" Margin="0,14,0,5" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="RefineNoticeText" TextWrapping="Wrap" Foreground="#9A6120"/>
+                    <ItemsControl x:Name="RefinePreviewList" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate><Border Padding="5" Margin="0,0,0,4" Background="#F7F8FC"><StackPanel Orientation="Horizontal"><Image Source="{Binding Scene.PayloadPath, Converter={StaticResource PathToImage}}" Width="58" Height="40" Stretch="UniformToFill"/><StackPanel Margin="8,0,0,0"><TextBlock Text="{Binding Scene.Window}" TextTrimming="CharacterEllipsis" Width="320"/><TextBlock Text="{Binding Reason}" FontSize="10"/></StackPanel></StackPanel><Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Kept}" Value="False"><Setter Property="Opacity" Value="0.35"/></DataTrigger></Style.Triggers></Style></Border.Style></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                    <Button x:Name="ConfirmRefineButton" Content="콘텐츠 초안 만들기" Style="{StaticResource PrimaryButton}" Click="ConfirmRefineClicked" Margin="0,12,0,0"/>
+                </StackPanel></ScrollViewer>
+            </Border>
         </Grid>
     </Grid>
 </Window>

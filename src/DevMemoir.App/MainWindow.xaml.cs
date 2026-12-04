@@ -571,6 +571,9 @@ public partial class MainWindow : Window
         var selectedContent = projectContents.FirstOrDefault(c => c.Id == _selectedContentId);
         ContentList.SelectedItem = _contentDetailOpen ? selectedContent : null;
         ContentDetailHeading.Text = selectedContent?.Title ?? "콘텐츠";
+        var refineHistory = selectedContent is null ? null : _store.RefineHistoryForContent(selectedContent.Id);
+        RefineRerunButton.Visibility = refineHistory is null ? Visibility.Collapsed : Visibility.Visible;
+        RefineHistoryText.Text = refineHistory is null ? "" : FormatRefineHistory(refineHistory, selectedContent!.CaptureCount);
         var editable = selectedContent is not null && selectedContent.PublicationId is null;
         ContentCaptionText.IsReadOnly = !editable;
         MoveUpButton.IsEnabled = editable;
