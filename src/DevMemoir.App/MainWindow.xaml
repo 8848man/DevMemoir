@@ -113,7 +113,7 @@
             </DockPanel>
         </Border>
         <Grid Grid.Column="1">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <Border Background="White" BorderBrush="#E4E8F0" BorderThickness="0,0,0,1" Padding="32,15">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -128,7 +128,14 @@
                     </StackPanel>
                 </Grid>
             </Border>
-            <TabControl x:Name="Pages" Grid.Row="1" Margin="28,20,28,28" SelectionChanged="PagesSelectionChanged">
+            <Border x:Name="RepeatAlertBanner" Grid.Row="1" Visibility="Collapsed" Background="#FFF2D9" BorderBrush="#E7B65A" BorderThickness="0,0,0,1" Padding="24,11">
+                <StackPanel>
+                    <TextBlock x:Name="RepeatAlertText" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <WrapPanel Margin="0,7,0,0"><Button Content="계속 기록" Click="ContinueRepeatClicked"/><Button Content="일시정지" Click="PauseRepeatClicked"/>
+                        <CheckBox x:Name="SuppressRepeatCheck" Content="이 세션에서 다시 묻지 않기" VerticalAlignment="Center" Margin="10,0,0,0"/></WrapPanel>
+                </StackPanel>
+            </Border>
+            <TabControl x:Name="Pages" Grid.Row="2" Margin="28,20,28,28" SelectionChanged="PagesSelectionChanged">
                 <TabItem Header="타임라인">
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -211,6 +218,21 @@
                                                     <TextBlock Text="{Binding WindowTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                                     <DockPanel Margin="0,6,0,0"><TextBlock Text="{Binding AppName}" Foreground="#687289" FontSize="10"/><TextBlock DockPanel.Dock="Right" Text="{Binding TimeLabel}" Foreground="#939DB1" FontSize="10" HorizontalAlignment="Right"/></DockPanel>
                                                     <Border Background="#F0EEFF" CornerRadius="5" HorizontalAlignment="Left" Padding="6,3" Margin="0,8,0,0"><TextBlock Text="{Binding Trigger}" Foreground="#675BCF" FontSize="10" FontWeight="SemiBold"/></Border>
+                                                    <StackPanel x:Name="SimilarityCardPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                                        <TextBlock Text="{Binding SimilarityCount, StringFormat={}{0}회}" Foreground="#6259E8" FontWeight="Bold" FontSize="11"/>
+                                                        <TextBlock Text="{Binding SimilarityPayloadCount, StringFormat=원본 {0}개}" FontSize="10"/>
+                                                        <TextBlock Text="{Binding SimilarityTimeRange}" FontSize="10" Foreground="#687289"/>
+                                                        <Button Content="유사 장면 펼치기/접기" Tag="{Binding SimilarityGroupId}" Click="ToggleSimilarityClicked" Margin="0,5,0,0"/>
+                                                        <StackPanel x:Name="SimilarityExpandedPanel" Visibility="Collapsed">
+                                                            <ItemsControl ItemsSource="{Binding SimilarityMembers}"><ItemsControl.ItemTemplate><DataTemplate>
+                                                                <Button Tag="{Binding}" Click="ShowSimilarityMemberClicked" Padding="2" Margin="0,3,0,0" HorizontalContentAlignment="Stretch">
+                                                                    <StackPanel Orientation="Horizontal"><Image Source="{Binding PayloadPath, Converter={StaticResource PathToImage}}" Width="42" Height="32" Stretch="UniformToFill"/>
+                                                                        <StackPanel Margin="6,0,0,0"><TextBlock Text="{Binding TimeLabel}" FontSize="10"/><TextBlock Text="{Binding Trigger}" FontSize="10"/></StackPanel>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                                        </StackPanel>
+                                                    </StackPanel>
                                                 </StackPanel>
                                             </StackPanel>
                                             <Border.Triggers>
@@ -218,7 +240,11 @@
                                                 <EventTrigger RoutedEvent="MouseLeave"><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.15"/><DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></EventTrigger>
                                             </Border.Triggers>
                                         </Border>
-                                        <DataTemplate.Triggers><DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="ShotCard" Property="BorderBrush" Value="#6259E8"/><Setter TargetName="ShotCard" Property="BorderThickness" Value="2"/></DataTrigger></DataTemplate.Triggers>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding HasSimilarityGroup}" Value="True"><Setter TargetName="SimilarityCardPanel" Property="Visibility" Value="Visible"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSimilarityExpanded}" Value="True"><Setter TargetName="SimilarityExpandedPanel" Property="Visibility" Value="Visible"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="ShotCard" Property="BorderBrush" Value="#6259E8"/><Setter TargetName="ShotCard" Property="BorderThickness" Value="2"/></DataTrigger>
+                                        </DataTemplate.Triggers>
                                     </DataTemplate></ListBox.ItemTemplate>
                                 </ListBox>
                             </DockPanel>
@@ -231,6 +257,10 @@
                                 <Border Height="165" Background="#EDF0F7" Margin="0,12,0,0"><Image x:Name="DetailImage" Stretch="Uniform"/></Border>
                                 <TextBlock x:Name="DetailTitle" Text="장면을 선택하세요." FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0"/>
                                 <TextBlock x:Name="DetailMeta" Foreground="#687289" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                <StackPanel x:Name="DetailSimilarityPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <Button x:Name="DetailSimilarityLink" Click="ShowSimilarityGroupClicked" HorizontalAlignment="Left"/>
+                                    <WrapPanel><Button Content="대표로 지정" Click="SetSimilarityRepresentativeClicked"/><Button Content="여기부터 나누기" Click="SplitSimilarityClicked"/><Button Content="묶음 해제" Click="UngroupSimilarityClicked"/></WrapPanel>
+                                </StackPanel>
                                 <TextBlock Text="프로젝트 관계" FontWeight="Bold" FontSize="15" Margin="0,25,0,5"/>
                                 <TextBlock Text="이 패널에서 프로젝트와 콘텐츠 연결을 설정합니다." Foreground="#687289" FontSize="11" TextWrapping="Wrap"/>
                                 <StackPanel x:Name="DetailProjectPanel" Margin="0,12,0,0">
@@ -418,6 +448,13 @@
                             <TextBlock Text="제외할 창 제목 (한 줄에 하나)"/><TextBlock Text="입력한 문구가 창 제목에 포함되면 제외합니다. 대소문자는 구분하지 않습니다." Foreground="#687289" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/><TextBox x:Name="ExcludedWindowsText" Height="70" AcceptsReturn="True" Margin="0,6,0,12"/>
                             <TextBlock Text="자료 삭제 시작 용량 (GB)"/><TextBox x:Name="CleanupStartText" Margin="0,6,0,12"/>
                             <TextBlock Text="최대 자료 용량 (GB)"/><TextBox x:Name="HardCapText" Margin="0,6,0,12"/>
+                            <TextBlock Text="같은 화면 반복 알림" FontWeight="Bold" Margin="0,8,0,6"/>
+                            <CheckBox x:Name="RepeatAlertEnabledCheck" Content="반복 알림 켜기" Margin="0,0,0,8"/>
+                            <WrapPanel><TextBlock Text="연속 발생 횟수 (3–120)" VerticalAlignment="Center"/><TextBox x:Name="RepeatAlertCountText" Width="65" Margin="8,0,0,0"/></WrapPanel>
+                            <TextBlock Text="현재 유휴 확인 간격 30초 기준, 10회는 약 5분입니다. 기본 10회는 실제 세션 측정 전 잠정값입니다." TextWrapping="Wrap" Foreground="#687289" FontSize="11" Margin="0,5,0,12"/>
+                            <TextBlock Text="유사 묶음 임시 기준: 바뀐 격자 셀 비율 (%)"/>
+                            <TextBox x:Name="SimilarityThresholdText" Width="65" HorizontalAlignment="Left" Margin="0,6,0,5"/>
+                            <TextBlock Text="실제 세션에서 확정 전까지 조정할 수 있습니다. 값을 바꾸면 자동 묶음만 다시 계산합니다." TextWrapping="Wrap" Foreground="#687289" FontSize="11" Margin="0,0,0,12"/>
                             <WrapPanel><Button Content="설정 저장" Style="{StaticResource PrimaryButton}" Click="SaveSettingsClicked"/>
                                 <Button Content="만료 원본 정리" Click="CleanupClicked"/></WrapPanel>
                             <TextBlock x:Name="StorageText" Foreground="#687289" FontSize="11" Margin="0,18,0,0"/>

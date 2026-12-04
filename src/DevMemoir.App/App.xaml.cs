@@ -184,6 +184,8 @@ public partial class App : Application
         frame.Save(imageBytes);
         var capture = store.SaveCapture(session, new Capture.WindowInfo(IntPtr.Zero, "Test IDE", "테스트 작업 화면"), "창 전환", imageBytes.ToArray());
         var projectOnlyCapture = store.SaveCapture(session, new Capture.WindowInfo(IntPtr.Zero, "Test IDE", "보관만 한 장면"), "유휴 확인", imageBytes.ToArray());
+        if (store.SimilarityGroupForCapture(capture.Id) is null)
+            throw new InvalidOperationException("합성 장면 묶음이 저장되지 않았습니다.");
         store.EndSession(session);
         var project = store.AddProject("DevMemoir 시험 프로젝트");
         var content = store.AddContent(project, "첫 가치 검증 글");
@@ -203,8 +205,16 @@ public partial class App : Application
             if (window.SessionGalleryPanel.Visibility != Visibility.Visible || !window.DeleteSessionButton.IsEnabled)
                 throw new InvalidOperationException("세션 카드에서 장면 갤러리를 열 수 없습니다.");
             SaveUiFrame(window, "devmemoir-ui-session-gallery.png");
+            var expandButton = FindVisual<Button>(window.TimelineList,
+                button => Equals(button.Content, "유사 장면 펼치기/접기"));
+            if (expandButton is null) throw new InvalidOperationException("유사 묶음 펼치기 버튼이 보이지 않습니다.");
+            expandButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (window.TimelineList.Items[0] is not CaptureRow { IsSimilarityExpanded: true } expanded
+                || expanded.SimilarityMembers.Count != 2)
+                throw new InvalidOperationException("유사 묶음의 발생 두 건이 펼쳐지지 않았습니다.");
+            SaveUiFrame(window, "devmemoir-ui-similarity-expanded.png");
             window.TimelineList.SelectedIndex = 0;
-            if (window.SessionList.Items.Count != 1 || window.TimelineList.Items.Count != 2
+            if (window.SessionList.Items.Count != 1 || window.TimelineList.Items.Count != 1
                 || window.ProjectList.Items.Count != 1 || window.ContentList.Items.Count != 1
                 || window.BundleList.Items.Count != 1 || window.ProjectOnlyList.Items.Count != 2
                 || window.DetailProjectList.Items.Count != 1)
@@ -263,5 +273,17 @@ public partial class App : Application
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(Path.GetTempPath(), filename));
         encoder.Save(file);
+    }
+
+    private static T? FindVisual<T>(DependencyObject root, Func<T, bool> predicate) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match && predicate(match)) return match;
+            var nested = FindVisual(child, predicate);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 }

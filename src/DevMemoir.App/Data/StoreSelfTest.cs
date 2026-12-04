@@ -25,6 +25,23 @@ internal static class StoreSelfTest
         return stream.ToArray();
     }
 
+    private static byte[] PngWithPatch(byte color, int patchSize)
+    {
+        var pixels = Enumerable.Repeat(color, 64 * 64 * 4).ToArray();
+        for (var y = 0; y < patchSize; y++)
+            for (var x = 0; x < patchSize; x++)
+            {
+                var offset = (y * 64 + x) * 4;
+                pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = (byte)(color + 80);
+            }
+        var bitmap = BitmapSource.Create(64, 64, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
     public static void Run()
     {
         var root = Path.Combine(Path.GetTempPath(), "DevMemoirStoreTest-" + Guid.NewGuid().ToString("N"));
@@ -63,6 +80,7 @@ internal static class StoreSelfTest
             Require(Directory.EnumerateFiles(Path.Combine(root, "payloads"), "*.png", SearchOption.AllDirectories).Count() == 1,
                 "Only one PNG payload should exist");
             TestFingerprints(store, root);
+            TestSimilarity(root);
             store = new AppStore(root);
             Require(store.ListCaptures().Count == 3 && store.ListCaptures().All(row => row.PayloadPath is not null),
                 "Occurrences and shared image must survive restart");
@@ -212,7 +230,8 @@ internal static class StoreSelfTest
                 sessionDeletionKeepsSharedPayload = true, devEventDeletionPropagation = true,
                 pausedDevEventInputRejected = true, eventInputPausedGapOnce = true,
                 cleanupCandidatesReadOnly = true, cleanupCandidateSharedPayloadRetained = true,
-                payloadFingerprints = true, resumableFingerprintBackfill = true
+                payloadFingerprints = true, resumableFingerprintBackfill = true,
+                similarityGroups = true, similarityEdits = true, repeatGroupCount = true
             }));
         }
         catch (Exception ex)
@@ -225,6 +244,110 @@ internal static class StoreSelfTest
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void TestSimilarity(string root)
+    {
+        var alerts = new RepeatAlertTracker();
+        for (var count = 1; count < 10; count++)
+            Require(!alerts.ShouldNotify(1, count, 10, true), "The repeat alert must wait until n occurrences.");
+        Require(alerts.ShouldNotify(1, 10, 10, true) && !alerts.ShouldNotify(1, 11, 10, true),
+            "The repeat alert must fire once per run.");
+        alerts.Continue(false);
+        Require(alerts.ShouldNotify(2, 10, 10, true), "A new run may alert again.");
+        alerts.Continue(true);
+        Require(!alerts.ShouldNotify(3, 10, 10, true), "Session suppression must prevent later alerts.");
+        alerts.ResetSession();
+        Require(!alerts.ShouldNotify(4, 10, 10, false) && alerts.ShouldNotify(4, 10, 10, true),
+            "Disabling alerts must not suppress the next enabled run.");
+        var changedCount = new RepeatAlertTracker();
+        Require(!changedCount.ShouldNotify(5, 2, 10, true)
+                && !changedCount.ShouldNotify(5, 3, 3, true)
+                && changedCount.ShouldNotify(5, 10, 3, true),
+            "Changing n during a run must take effect only for the next run.");
+        var store = new AppStore(Path.Combine(root, "similarity"));
+        var session = store.StartSession();
+        var window = new WindowInfo(IntPtr.Zero, "Test IDE", "Code");
+        var first = store.SaveCapture(session, window, "window", Png(70));
+        var second = store.SaveCapture(session, window, "idle", PngWithPatch(70, 5));
+        var third = store.SaveCapture(session, window, "idle", Png(70));
+        Require(first.NewPayload && second.NewPayload && !third.NewPayload,
+            "Similar images must retain distinct originals while identical occurrences share one.");
+        var group = store.SimilarityGroupForCapture(third.Id);
+        Require(group is not null && store.SimilarityGroupSize(group.Value) == 3,
+            "Three neighboring occurrences must form one group and preserve every occurrence.");
+        var groupId = group.GetValueOrDefault();
+        var members = store.ListSimilarityMembers(groupId);
+        Require(members.Count == 3 && members.Select(m => m.CapturedAt).Distinct().Count() == 3,
+            "Expanded members must retain each occurrence time.");
+        Require(store.DecorateSimilarity(store.ListCapturesForSession(session)).Single(c => c.Id == third.Id).IsSimilarityRepresentative,
+            "The latest occurrence must be the default representative.");
+        store.SetSimilarityRepresentative(groupId, first.Id);
+        store.RebuildAutomaticSimilarity(CancellationToken.None);
+        Require(store.DecorateSimilarity(store.ListCapturesForSession(session)).Single(c => c.Id == first.Id).IsSimilarityRepresentative,
+            "Manual representative selection must survive recalculation.");
+        store = new AppStore(store.Root);
+        Require(store.SimilarityGroupForCapture(first.Id) == group,
+            "Manual group edits must survive restart.");
+        var otherApp = store.SaveCapture(session, new WindowInfo(IntPtr.Zero, "Other app", "Code"), "window", Png(70));
+        var back = store.SaveCapture(session, window, "window", Png(70));
+        Require(store.SimilarityGroupForCapture(otherApp.Id) is null && store.SimilarityGroupForCapture(back.Id) is null,
+            "An intervening app must close the group.");
+        var after = store.SaveCapture(session, window, "idle", Png(70));
+        Require(store.SimilarityGroupForCapture(after.Id) is not null,
+            "A new neighboring run must form its own group.");
+        store.RecordGap(session, "capture_failed");
+        var afterGap = store.SaveCapture(session, window, "idle", Png(70));
+        Require(store.SimilarityGroupForCapture(afterGap.Id) is null,
+            "A capture gap must close the run.");
+        var afterGapSecond = store.SaveCapture(session, window, "idle", Png(70));
+        var afterGapThird = store.SaveCapture(session, window, "idle", Png(70));
+        var splitGroup = store.SimilarityGroupForCapture(afterGapThird.Id);
+        Require(splitGroup is not null && store.SimilarityGroupSize(splitGroup.Value) == 3,
+            "The next run must group independently after a gap.");
+        store.SplitSimilarity(splitGroup.GetValueOrDefault(), afterGapSecond.Id);
+        Require(store.SimilarityGroupForCapture(afterGap.Id) is null
+                && store.SimilarityGroupForCapture(afterGapSecond.Id) == store.SimilarityGroupForCapture(afterGapThird.Id),
+            "Splitting at the second occurrence must leave a singleton and a two-member group.");
+        store.RebuildAutomaticSimilarity(CancellationToken.None);
+        Require(store.SimilarityGroupForCapture(afterGap.Id) is null,
+            "Manual split must survive recalculation.");
+        store.DeleteCapture(afterGapThird.Id);
+        Require(store.SimilarityGroupForCapture(afterGapSecond.Id) is null,
+            "Deleting a member must remove a group that becomes a singleton.");
+        store.UngroupSimilarity(groupId);
+        store.RebuildAutomaticSimilarity(CancellationToken.None);
+        Require(store.SimilarityGroupForCapture(first.Id) is null && store.SimilarityGroupForCapture(second.Id) is null,
+            "Ungrouping must survive automatic recalculation.");
+        Require(store.CountCapturesForSession(session) == 8,
+            "Grouping and editing must never delete occurrences.");
+        var driftSession = store.StartSession();
+        var driftStart = store.SaveCapture(driftSession, window, "idle", PngWithPatch(70, 5));
+        var driftMiddle = store.SaveCapture(driftSession, window, "idle", PngWithPatch(70, 12));
+        var driftEnd = store.SaveCapture(driftSession, window, "idle", PngWithPatch(70, 16));
+        Require(store.SimilarityGroupForCapture(driftStart.Id) == store.SimilarityGroupForCapture(driftMiddle.Id)
+                && store.SimilarityGroupForCapture(driftStart.Id) is not null
+                && store.SimilarityGroupForCapture(driftEnd.Id) is null,
+            "Similarity must compare with the run anchor instead of chaining gradual changes.");
+
+        var failureRoot = Path.Combine(root, "similarity-failure");
+        var failureStore = new AppStore(failureRoot);
+        var failureSession = failureStore.StartSession();
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(failureRoot, "devmemoir.db") }.ToString()))
+        {
+            db.Open();
+            using var drop = db.CreateCommand();
+            drop.CommandText = "DROP TABLE similarity_groups";
+            drop.ExecuteNonQuery();
+        }
+        var savedDespiteFailure = failureStore.SaveCapture(failureSession, window, "window", Png(70));
+        failureStore.SaveCapture(failureSession, window, "idle", Png(70));
+        Require(failureStore.CountCapturesForSession(failureSession) == 2,
+            "A derived group failure must not roll back saved occurrences.");
+        failureStore = new AppStore(failureRoot);
+        failureStore.BackfillSimilarity(CancellationToken.None);
+        Require(failureStore.SimilarityGroupForCapture(savedDespiteFailure.Id) is not null,
+            "Restarted group backfill must repair a failed derived update.");
     }
 
     private static void TestFingerprints(AppStore store, string root)
