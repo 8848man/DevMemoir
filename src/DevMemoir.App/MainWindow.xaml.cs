@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly AppStore _store;
     private readonly CancellationTokenSource _fingerprintBackfillCancellation = new();
     private readonly bool _runFingerprintBackfill;
+    private readonly bool _skipCaptureForSelfTest;
     private readonly DevEventPipeServer? _eventPipe;
     private bool _eventInputPausedReported;
     private readonly WgcCapture _capturer = new();
@@ -65,11 +66,12 @@ public partial class MainWindow : Window
     private const int GalleryPageSize = 100;
     private int _galleryPage;
 
-    public MainWindow(string? dataRoot = null, bool enableEventPipeForSelfTest = false)
+    public MainWindow(string? dataRoot = null, bool enableEventPipeForSelfTest = false, bool skipCaptureForSelfTest = false)
     {
         InitializeComponent();
         _store = new AppStore(dataRoot);
         _runFingerprintBackfill = dataRoot is null;
+        _skipCaptureForSelfTest = skipCaptureForSelfTest;
         if (dataRoot is null || enableEventPipeForSelfTest)
             _eventPipe = new DevEventPipeServer(HandleDevEventAsync);
         _store.EndInterruptedSessions();
@@ -113,7 +115,7 @@ public partial class MainWindow : Window
             {
                 _sessionId = _store.StartSession();
                 _selectedSessionId = _sessionId;
-                _timer.Start();
+                if (!_skipCaptureForSelfTest) _timer.Start();
             }
         }
         if (Pages.SelectedIndex < 0) Pages.SelectedIndex = 0;
@@ -207,7 +209,7 @@ public partial class MainWindow : Window
             _selectedSessionId = _sessionId;
         }
         _lastWindow = IntPtr.Zero;
-        _timer.Start();
+        if (!_skipCaptureForSelfTest) _timer.Start();
         SetStatus("기록 중 · 다른 창으로 이동하면 활성 창을 촬영합니다.");
         RefreshAll();
     }
@@ -233,7 +235,7 @@ public partial class MainWindow : Window
         {
             if (_sessionId is null) _sessionId = _store.StartSession();
             _lastWindow = IntPtr.Zero;
-            _timer.Start();
+            if (!_skipCaptureForSelfTest) _timer.Start();
         }
         RefreshStatus();
     }

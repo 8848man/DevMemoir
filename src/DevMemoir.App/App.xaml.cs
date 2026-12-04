@@ -41,6 +41,11 @@ public partial class App : Application
             await RunUiSelfTest();
             return;
         }
+        if (e.Args.Contains("--self-test-privacy-ui"))
+        {
+            await PrivacyUiSelfTest.RunAsync();
+            return;
+        }
         if (e.Args.Contains("--self-test-mouse-hook"))
         {
             var hook = new MouseClickHook((_, _) => { });

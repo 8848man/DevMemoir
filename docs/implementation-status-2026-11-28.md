@@ -54,7 +54,7 @@
 1. .NET 10 SDK가 설치된 Windows의 저장소 루트에서 `dotnet build DevMemoir.sln`을 실행한다.
 2. Debug 빌드는 `src/DevMemoir.App/bin/Debug/net10.0-windows10.0.26100.0/DevMemoir.App.exe`에 있다. 실행 폴더가 필요하면 `dotnet publish src/DevMemoir.App/DevMemoir.App.csproj -c Release -r win-x64 --self-contained false -o out/win-x64`로 프레임워크 종속 폴더를 만든다. `out/`은 `.gitignore` 대상의 로컬 산출물이다. 위 기록의 `out/win-x64-updated`·`-responsive`·`-content-detail`은 실행 중인 앱을 덮어쓰지 않으려고 쓴 임시 게시 폴더이며 저장소에는 없다.
 3. 처음에는 기록이 Off다. 시작 버튼을 눌러 활성 창 기록 범위를 확인하고 허용한다.
-4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-capture`, `--self-test-mouse-hook`, `--self-test-exclusion` 중 하나를 붙여 실행한다. 종료 코드 0이면 통과다. 저장·UI·캡처 점검은 임시 폴더를 쓰고 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`)에 남는다. 마우스 훅 점검은 별도 스레드에서 훅을 두 번 시작·종료하고 입력이나 화면을 기록하지 않는다. 제외 점검은 합성 창 메타데이터만 사용한다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
+4. 자체 점검은 실행 파일에 `--self-test-store`, `--self-test-ui`, `--self-test-privacy-ui`, `--self-test-capture`, `--self-test-mouse-hook`, `--self-test-exclusion` 중 하나를 붙여 실행한다. 종료 코드 0이면 통과다. 저장·UI·캡처 점검은 임시 폴더를 쓰고 결과·렌더 이미지는 `%TEMP%`의 `devmemoir-store-check.json`, `devmemoir-capture-check.json`, `devmemoir-ui-*.png`(UI 실패 시 `devmemoir-ui-error.txt`), `devmemoir-privacy-ui-check.json`에 남는다. 개인정보 UI 점검은 실제 WPF 창을 쓰지만 캡처 타이머를 시작하지 않는다. 마우스 훅 점검은 별도 스레드에서 훅을 두 번 시작·종료하고 입력이나 화면을 기록하지 않는다. 제외 점검은 합성 창 메타데이터만 사용한다. 일반 실행과 달리 자체 점검은 사용자의 LocalAppData 자료나 화면을 쓰지 않는다.
 
 현재 대상 프레임워크는 Windows SDK 26100이며 이 환경의 Windows 11에서 자체 검증했다. 배포 대상 Windows 버전은 M0 호환성 시험 뒤 확정한다.
 
@@ -153,3 +153,9 @@
 - 반복 구간이 잠정 n=10에 닿으면 앱 안 배너와 작업 표시줄 깜빡임을 표시한다. 계속 기록·일시정지·이 세션에서 다시 묻지 않기를 제공한다. 무응답은 기록을 바꾸지 않고, 일시정지는 `repeat_paused` 공백을 남기며 사용자 재개만 허용한다. 설정에서 켜기·끄기와 n(3–120)을 조정한다. 격자 셀 밝기 차이 12 이상을 변화로 보고 임시 유사도 기준 5%는 설정에서 조정한다. 두 수치 모두 실세션 측정 전 임시값이다.
 - 검증: NuGet 복원 뒤 `dotnet build DevMemoir.sln -c Debug --no-restore -v:minimal` 경고 0·오류 0. 합성 `--self-test-store` 종료 코드 0: 동일 원본 공유와 유사 원본 보존, 앱·공백 경계·첫 발생 기준 드리프트 방지, 대표 변경·분할·해제의 재시작/재계산 보존, 멤버 삭제 뒤 단일 묶음 제거, 파생 테이블 실패 주입 뒤 발생 보존·다음 시작 복구, 반복 알림의 n−1/n회·구간당 1회·다음 구간·세션 억제·끄기 판정. 합성 `--self-test-ui` 종료 코드 0: 묶음 접기/펼치기와 두 발생 표시, `%TEMP%/devmemoir-ui-similarity-expanded.png` 렌더 확인. 합성 창·이미지만 사용했다.
 - 남음: 실제 개발 세션 30–60분에서 사람이 같은 장면 쌍과 알림을 판정해 유사도 임계값·기본 n을 확정한다(S9·R8). 실제 화면 캡처나 실제 세션 측정은 이 작업에서 하지 않았다. 반복 일시정지의 실제 UI·재시작 조작, 대량 자료 묶음 성능도 현장 검증 전이므로 M2-03·M2-04를 `검증됨`으로 올리지 않는다.
+
+## 2026-12-04 M1-12 개인정보 고지 합성 UI 검증
+
+- `--self-test-privacy-ui`를 추가했다. 임시 SQLite 저장소에서 실제 WPF 기록 버튼과 모달 고지 창을 사용해 첫 거절 후 세션·캡처 0건, 수락 버전 저장과 재시작 뒤 자동 재개, 이전 수락 버전 0에서 현재 확대 버전 1의 재동의 거절·수락, 설정 요약과 고지 문구 일치를 확인한다.
+- 이 자체 점검의 `MainWindow`는 캡처 타이머를 시작하지 않는다. 사용자 화면이나 다른 앱 창을 촬영하지 않으며 종료 시 임시 저장소를 제거한다. 결과는 `%TEMP%/devmemoir-privacy-ui-check.json`에 남긴다.
+- `dotnet restore DevMemoir.sln`, Debug 빌드(경고 0·오류 0), `--self-test-privacy-ui` 결과 `success: true`, 기존 `--self-test-store`와 `--self-test-ui` 종료 코드 0을 확인했다. 실제 개발 세션의 기록·재시작 조작과 고지 문구의 사용자 검토는 아직 수행하지 않았다.
