@@ -30,6 +30,12 @@ public partial class App : Application
             catch { Shutdown(1); }
             return;
         }
+        if (e.Args.Contains("--self-test-refine"))
+        {
+            try { RefineSelfTest.Run(); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
         if (e.Args.Contains("--self-test-event-pipe"))
         {
             try { await DevEventPipeSelfTest.RunAsync(); Shutdown(0); }
@@ -245,6 +251,19 @@ public partial class App : Application
                 || window.BundleList.Items.Count != 1)
                 throw new InvalidOperationException("콘텐츠 선택이 전용 상세 화면으로 이동하지 않았습니다.");
             SaveUiFrame(window, "devmemoir-ui-content-detail.png");
+            var refineButton = FindVisual<Button>(window.ContentEditorSurface, button => Equals(button.Content, "정제"));
+            if (refineButton is null) throw new InvalidOperationException("콘텐츠 정제 진입점이 없습니다.");
+            refineButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (window.RefineSidebar.Visibility != Visibility.Visible || window.RefineInputText.Text != "content · 입력 1장")
+                throw new InvalidOperationException("정제 패널이 콘텐츠 입력으로 열리지 않았습니다.");
+            window.RefineOmitCombo.SelectedIndex = 3;
+            if (!window.ConfirmRefineButton.IsEnabled || window.RefinePreviewList.Items.Count != 1)
+                throw new InvalidOperationException("정제 미리보기가 장면을 보여주지 않습니다.");
+            SaveUiFrame(window, "devmemoir-ui-refine-preview.png");
+            var closeRefine = FindVisual<Button>(window.RefineSidebar, button => Equals(button.Content, "×"));
+            closeRefine?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (window.RefineSidebar.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("정제 패널 취소가 동작하지 않았습니다.");
             window.ContentDetailBackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (window.ProjectOverviewPanel.Visibility != Visibility.Visible
                 || window.ContentEditorSurface.Visibility != Visibility.Collapsed)

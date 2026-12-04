@@ -83,6 +83,7 @@ internal sealed partial class AppStore
         InitializeCatalog(db);
         InitializeDevEvents(db);
         InitializeSimilarity(db);
+        InitializeRefine(db);
         using (var columns = db.CreateCommand())
         {
             columns.CommandText = "PRAGMA table_info(sessions)";
