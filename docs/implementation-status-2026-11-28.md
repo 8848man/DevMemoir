@@ -166,3 +166,9 @@
 - M3 생략 명령(반복 대표·기다린 화면·앱 전환)과 묶기 명령(N장·작업 화면별)을 구현했다. 기록된 입력으로 다시 실행하거나 세션/콘텐츠의 현재 입력을 다시 읽을 수 있다. 결과 콘텐츠에는 정제 표시·기록 요약·편집/삭제된 입력 표시를 둔다. 사건 흐름 명령 M4-09는 M4 사건 링크 확정 UI가 준비된 뒤의 별도 범위다.
 - 검증: 로컬 NuGet 패키지 캐시를 지정한 Debug 빌드 오류 0(온라인 취약성 조회 차단으로 NU1900 경고 2). 합성 `--self-test-refine` 결과 `%TEMP%/devmemoir-refine-check.json`의 `success: true`: C1–C6·P1–P3·G1–G2 및 7.2 삭제. `--self-test-store` 결과 `success: true`, `--self-test-ui`의 합성 정제 패널 `%TEMP%/devmemoir-ui-refine-preview.png` 렌더를 확인했다. 사용자 화면이나 다른 앱 창은 촬영하지 않았다.
 - 남음: 실제 개발 세션에서 수동 UI 조작, 1,000장 미리보기 1초 목표, N·최소 장수·최대 묶음 제안값을 측정·재평가한다. 따라서 M3-02–M3-04를 검증 완료로 올리지 않는다.
+
+## 2026-12-08 PR용 .NET CI 게이트
+
+- `.github/workflows/ci.yml`에 모든 PR의 Windows 2025 러너에서 .NET 10으로 `DevMemoir.sln` 복원·Release 빌드·`dotnet test`를 실행하는 검사를 추가했다. 별도 테스트 프로젝트가 아직 없으므로 현재 `dotnet test`는 테스트를 발견하지 않는다. 같은 작업에서 앱의 합성 저장소·이미지 정제·사건 파이프·캡처 제외 자체 점검을 실행해 실질적인 실패 신호를 제공한다. 이 검사에는 실제 사용자 화면 캡처가 없다.
+- 로컬 Windows 10.0.26300, .NET SDK 10.0.401에서 `dotnet restore DevMemoir.sln`, Release 빌드(경고 0·오류 0), `dotnet test DevMemoir.sln --configuration Release --no-build --no-restore`, 네 자체 점검이 모두 종료 코드 0이었다. 제한된 셸의 첫 복원은 NuGet 소켓 접근 거부(NU1301)로 실패했고 네트워크 접근이 허용된 셸에서 복원했다.
+- GitHub Actions 실행 결과와 필수 상태 검사 이름은 PR에서 확인해야 한다. 브랜치 보호·자동 병합 설정은 이 워크플로만으로 활성화되지 않는다. 이 CI는 M1 실제 개발 세션 검증을 대신하지 않는다.
