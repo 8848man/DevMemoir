@@ -124,6 +124,7 @@ internal sealed partial class AppStore
                 WHERE c.session_id=$session AND EXISTS(SELECT 1 FROM projects WHERE id=$project)
                 """, ("$project", projectId), ("$session", sessionId));
         tx.Commit();
+        RefreshSessionIndex();
     }
 
     public void EndInterruptedSessions()
@@ -134,6 +135,7 @@ internal sealed partial class AppStore
               (SELECT MAX(captured_at) FROM captures WHERE session_id=sessions.id),started_at)
             WHERE ended_at IS NULL
             """);
+        RefreshSessionIndex();
     }
 
     public List<ProjectRow> ListProjects()
@@ -215,6 +217,7 @@ internal sealed partial class AppStore
               (SELECT caption FROM captures WHERE id=$capture))
             """, ("$content", contentId), ("$capture", captureId));
         TouchContent(db, contentId);
+        RefreshSessionIndex();
     }
 
     public void RemoveCaptureFromContent(long contentId, long captureId)
@@ -223,6 +226,7 @@ internal sealed partial class AppStore
         Execute(db, "DELETE FROM content_captures WHERE content_id=$content AND capture_id=$capture AND EXISTS (SELECT 1 FROM contents WHERE id=$content AND publication_id IS NULL)",
             ("$content", contentId), ("$capture", captureId));
         TouchContent(db, contentId);
+        RefreshSessionIndex();
     }
 
     public void SetContentCaption(long contentId, long captureId, string caption)
@@ -414,5 +418,6 @@ internal sealed partial class AppStore
         else
             Execute(db, "DELETE FROM project_captures WHERE project_id=$project AND capture_id=$capture",
                 ("$project", projectId), ("$capture", captureId));
+        RefreshSessionIndex();
     }
 }

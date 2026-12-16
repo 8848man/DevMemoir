@@ -22,7 +22,8 @@ internal sealed record PublicationRow(long Id, string Title, string? Url, string
 internal sealed record CaptureGapRow(string At, string Reason);
 internal sealed record AppSettings(bool ConsentGranted, bool RecordingEnabled, bool Paused, long CleanupStartBytes, long HardCapBytes,
     string[] ExcludedProcesses, string[] ExcludedWindowTitles, int ConsentNoticeVersion = 0, int CleanupCandidateDays = 90,
-    bool RepeatAlertEnabled = true, int RepeatAlertCount = 10, double SimilarityThreshold = 0.05);
+    bool RepeatAlertEnabled = true, int RepeatAlertCount = 10, double SimilarityThreshold = 0.05,
+    bool SessionIndexEnabled = false, bool SessionIndexIncludeProjectNames = true);
 
 internal sealed partial class AppStore
 {
@@ -93,6 +94,7 @@ internal sealed partial class AppStore
             if (!hasTitle) Execute(db, "ALTER TABLE sessions ADD COLUMN title TEXT");
         }
         Recover();
+        RefreshSessionIndex();
     }
 
     private SqliteConnection Open()
@@ -136,9 +138,15 @@ internal sealed partial class AppStore
                 || value.RepeatAlertCount is < 3 or > 120
                 || !double.IsFinite(value.SimilarityThreshold) || value.SimilarityThreshold is < 0 or > 1)
                 throw new ArgumentOutOfRangeException(nameof(value), "0 < cleanup start < hard cap is required");
-            using var db = Open();
-            Execute(db, "INSERT INTO settings(key,value) VALUES('app',$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                ("$value", JsonSerializer.Serialize(value)));
+            AppSettings? old;
+            try { old = Settings; }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException) { old = null; }
+            using (var db = Open())
+                Execute(db, "INSERT INTO settings(key,value) VALUES('app',$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    ("$value", JsonSerializer.Serialize(value)));
+            if (old is null || old.SessionIndexEnabled != value.SessionIndexEnabled
+                || old.SessionIndexIncludeProjectNames != value.SessionIndexIncludeProjectNames)
+                RefreshSessionIndex();
         }
     }
 
@@ -156,6 +164,7 @@ internal sealed partial class AppStore
         using var db = Open();
         Execute(db, "UPDATE sessions SET ended_at=$at WHERE id=$id AND ended_at IS NULL",
             ("$id", id), ("$at", DateTimeOffset.UtcNow.ToString("O")));
+        RefreshSessionIndex();
     }
 
     public void RecordGap(string? sessionId, string reason)
@@ -393,6 +402,7 @@ internal sealed partial class AppStore
         tx.Commit();
         RepairSimilarityAfterDeletion();
         if (hash is not null) DeleteUnreferencedPayload(db, hash);
+        RefreshSessionIndex();
     }
 
     public int DeleteSession(string sessionId)
@@ -451,6 +461,7 @@ internal sealed partial class AppStore
             try { File.Delete(file); }
             catch (IOException) { /* Recovery removes this orphan file on next launch. */ }
         }
+        RefreshSessionIndex();
         return count;
     }
 
@@ -547,6 +558,7 @@ internal sealed partial class AppStore
             if (File.Exists(file)) File.Delete(file);
             removed++;
         }
+        RefreshSessionIndex();
         return removed;
     }
 

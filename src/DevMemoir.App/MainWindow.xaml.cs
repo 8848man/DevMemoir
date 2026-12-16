@@ -106,6 +106,7 @@ public partial class MainWindow : Window
         StoragePathText.Text = "로컬 자료 위치: " + _store.Root;
         PrivacySummaryText.Text = PrivacyNotice.Text(_store.Root);
         AcceptedNoticeVersionText.Text = $"수락한 고지 버전: {settings.ConsentNoticeVersion} · 현재 버전: {PrivacyNotice.Version}";
+        UpdateSessionIndexUi();
         _loading = false;
         if (settings.RecordingEnabled && !settings.Paused)
         {
@@ -548,6 +549,7 @@ public partial class MainWindow : Window
         CountText.Text = $"{totalCaptures}건 · {(_rows.Count == 0 ? 0 : _galleryPage * GalleryPageSize + 1)}–{_galleryPage * GalleryPageSize + _rows.Count} 표시";
         PreviousGalleryPageButton.IsEnabled = _galleryPage > 0;
         NextGalleryPageButton.IsEnabled = (_galleryPage + 1) * GalleryPageSize < totalCaptures;
+        UpdateSessionIndexUi();
         HeroCount.Text = totalCaptures + "장";
         HeroSessions.Text = sessions.Count + "개";
         var gap = _store.LatestGap();
@@ -1289,6 +1291,54 @@ public partial class MainWindow : Window
         var count = _store.CleanupExpired(_store.Settings.CleanupStartBytes);
         RefreshAll();
         SetStatus(count + "개 만료 원본을 정리했습니다. 미발행 원본은 유지했습니다.");
+    }
+
+    private void SessionIndexEnabledClicked(object sender, RoutedEventArgs e)
+    {
+        var settings = _store.Settings;
+        if (SessionIndexEnabledCheck.IsChecked == true && !settings.SessionIndexEnabled)
+        {
+            var confirmation = SessionIndexNotice.EnableConfirmation(_store.SessionIndexPath, settings.SessionIndexIncludeProjectNames);
+            if (MessageBox.Show(this, confirmation, "외부 도구용 세션 색인", MessageBoxButton.YesNo, MessageBoxImage.Information)
+                != MessageBoxResult.Yes)
+            {
+                UpdateSessionIndexUi();
+                return;
+            }
+        }
+        _store.Settings = settings with { SessionIndexEnabled = SessionIndexEnabledCheck.IsChecked == true };
+        UpdateSessionIndexUi();
+        SetStatus(_store.Settings.SessionIndexEnabled ? "세션 색인을 켰습니다." : "세션 색인을 끄고 파일을 지웠습니다.");
+    }
+
+    private void SessionIndexNamesClicked(object sender, RoutedEventArgs e)
+    {
+        _store.Settings = _store.Settings with { SessionIndexIncludeProjectNames = SessionIndexNamesCheck.IsChecked == true };
+        UpdateSessionIndexUi();
+    }
+
+    private void CopySessionIndexPathClicked(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(_store.SessionIndexPath);
+        SetStatus("세션 색인 경로를 복사했습니다.");
+    }
+
+    private void UpdateSessionIndexUi()
+    {
+        var settings = _store.Settings;
+        SessionIndexEnabledCheck.IsChecked = settings.SessionIndexEnabled;
+        SessionIndexNamesCheck.IsChecked = settings.SessionIndexIncludeProjectNames;
+        SessionIndexPathText.Text = "파일 위치: " + _store.SessionIndexPath;
+        var status = _store.SessionIndexStatus;
+        SessionIndexStatusText.Text = status switch
+        {
+            null => "",
+            { Succeeded: false } => $"마지막 쓰기 실패({status.At.LocalDateTime:HH:mm:ss}): {status.Error} · 기록은 계속되며 다음 변경 때 다시 씁니다.",
+            { Enabled: true } => $"마지막 쓰기: {status.At.LocalDateTime:yyyy-MM-dd HH:mm:ss}",
+            _ => "꺼짐 · 파일 없음"
+        };
+        SessionIndexSummaryText.Text = SessionIndexNotice.Summary(settings.SessionIndexEnabled,
+            settings.SessionIndexIncludeProjectNames, _store.SessionIndexPath);
     }
 
     private void ShowCleanupCandidatesClicked(object sender, RoutedEventArgs e)

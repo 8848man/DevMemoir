@@ -471,9 +471,17 @@
                             <TextBlock Text="여러 세션을 선택하려면 Ctrl 또는 Shift를 누르세요." Foreground="#687289" FontSize="11" Margin="0,5,0,7"/>
                             <Button Content="선택한 세션 삭제" Foreground="#B64B54" HorizontalAlignment="Left" Click="DeleteCleanupCandidatesClicked"/>
                             <Separator Margin="0,22,0,18"/>
+                            <TextBlock Text="외부 도구용 세션 색인" FontSize="17" FontWeight="Bold"/>
+                            <TextBlock Text="볼트 조율자 같은 외부 도구가 작업 기록과 시간대를 맞출 수 있도록, 종료된 세션의 id·시작/끝 시각·장면 수·프로젝트만 데이터 폴더의 파일에 씁니다. 이미지·창 제목·앱 이름·세션 제목·캡션은 넣지 않습니다. 기본은 꺼짐입니다." Foreground="#687289" TextWrapping="Wrap" Margin="0,6,0,10"/>
+                            <CheckBox x:Name="SessionIndexEnabledCheck" Content="세션 색인 파일 쓰기" Click="SessionIndexEnabledClicked"/>
+                            <CheckBox x:Name="SessionIndexNamesCheck" Content="프로젝트 이름 포함 (끄면 프로젝트 id만)" Margin="24,6,0,0" Click="SessionIndexNamesClicked"/>
+                            <WrapPanel Margin="0,10,0,0"><TextBlock x:Name="SessionIndexPathText" Foreground="#687289" FontSize="11" TextWrapping="Wrap" MaxWidth="460" VerticalAlignment="Center"/><Button Content="경로 복사" Margin="8,0,0,0" Click="CopySessionIndexPathClicked"/></WrapPanel>
+                            <TextBlock x:Name="SessionIndexStatusText" Foreground="#687289" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                            <Separator Margin="0,22,0,18"/>
                             <TextBlock Text="개인정보 요약" FontSize="17" FontWeight="Bold"/>
                             <TextBlock x:Name="AcceptedNoticeVersionText" Foreground="#687289" Margin="0,6,0,8"/>
                             <TextBlock x:Name="PrivacySummaryText" TextWrapping="Wrap" FontSize="12"/>
+                            <TextBlock x:Name="SessionIndexSummaryText" TextWrapping="Wrap" FontSize="12" Margin="0,10,0,0"/>
                         </StackPanel>
                     </Border></ScrollViewer>
                     </Grid>
