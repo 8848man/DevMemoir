@@ -22,12 +22,12 @@ internal sealed record ProjectRelationRow(long Id, string Name, string? Thumbnai
 }
 internal sealed record ContentRelationRow(long Id, string Title, string? ThumbnailPath, bool ContainsCapture, bool Published)
 {
-    public string State => ContainsCapture ? "이 장면 포함" : Published ? "발행됨 · 추가 불가" : "장면 추가 가능";
+    public string State => ContainsCapture ? "이 장면 포함" : Published ? "사용처 있음 · 추가 불가" : "장면 추가 가능";
     public bool CanEdit => !Published;
 }
 internal sealed record ContentRow(long Id, long ProjectId, string Title, long? PublicationId, int CaptureCount)
 {
-    public string Label => $"{Title} · {CaptureCount}장" + (PublicationId is null ? " · 초안" : " · 발행");
+    public string Label => $"{Title} · {CaptureCount}장" + (PublicationId is null ? " · 초안" : " · 사용처 있음");
     public string? ThumbnailPath { get; init; }
 }
 internal sealed record ProjectCaptureRow(long Id, string WindowTitle, string AppName, string CapturedAt,
@@ -207,7 +207,7 @@ internal sealed partial class AppStore
     {
         using var db = Open();
         if (Scalar(db, "SELECT publication_id FROM contents WHERE id=$id", ("$id", contentId)) is long)
-            throw new InvalidOperationException("발행한 콘텐츠에는 장면을 추가할 수 없습니다.");
+            throw new InvalidOperationException("사용처를 적은 콘텐츠에는 장면을 추가할 수 없습니다.");
         Execute(db, """
             INSERT OR IGNORE INTO content_captures(content_id,capture_id,position,caption)
             VALUES($content,$capture,
@@ -248,7 +248,7 @@ internal sealed partial class AppStore
     {
         using var db = Open();
         if (Scalar(db, "SELECT publication_id FROM contents WHERE id=$id", ("$id", contentId)) is long)
-            throw new InvalidOperationException("이미 발행한 콘텐츠입니다.");
+            throw new InvalidOperationException("이미 사용처를 적은 콘텐츠입니다.");
         var title = Scalar(db, "SELECT title FROM contents WHERE id=$id", ("$id", contentId)) as string;
         if (title is null || Scalar(db, "SELECT 1 FROM content_captures WHERE content_id=$id LIMIT 1", ("$id", contentId)) is null)
             throw new InvalidOperationException("장면이 있는 콘텐츠를 선택해 주세요.");

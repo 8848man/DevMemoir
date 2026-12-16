@@ -100,7 +100,7 @@
                     <TextBlock Text="WORKSPACE" Foreground="#808EAC" FontSize="10" FontWeight="Bold" Margin="13,0,0,10"/>
                     <Button x:Name="TimelineNav" Content="▦   타임라인" Style="{StaticResource NavButton}" Tag="0" Click="NavigateClicked"/>
                     <Button x:Name="BundleNav" Content="▣   콘텐츠 묶음" Style="{StaticResource NavButton}" Tag="1" Click="NavigateClicked"/>
-                    <Button x:Name="PublishedNav" Content="▤   발행 기록" Style="{StaticResource NavButton}" Tag="2" Click="NavigateClicked"/>
+                    <Button x:Name="PublishedNav" Content="▤   사용 기록" Style="{StaticResource NavButton}" Tag="2" Click="NavigateClicked"/>
                     <Button x:Name="SettingsNav" Content="⚙   설정" Style="{StaticResource NavButton}" Tag="3" Click="NavigateClicked"/>
                 </StackPanel>
                 <Border DockPanel.Dock="Bottom" BorderBrush="#303A50" BorderThickness="0,1,0,0" Padding="10,17,10,0">
@@ -405,25 +405,25 @@
                                         <Button x:Name="RemoveButton" Content="제거" Click="RemoveSelectedClicked"/>
                                     </WrapPanel>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="이미지 복사" Style="{StaticResource PrimaryButton}" Click="CopyImageClicked"/><Button Content="캡션 복사" Click="CopyCaptionClicked"/><Button Content="자료 폴더 내보내기" Click="ExportClicked"/></WrapPanel>
-                                    <TextBlock Text="발행 정보" FontWeight="Bold" FontSize="15" Margin="0,28,0,6"/>
-                                    <TextBlock Text="발행 등록 후 한 달이 지나야 원본이 자동 삭제 후보가 됩니다." Foreground="#687289" FontSize="11" TextWrapping="Wrap"/>
-                                    <TextBlock Text="발행 제목은 선택한 콘텐츠 제목을 사용합니다." Margin="0,12,0,5" Foreground="#687289"/>
+                                    <TextBlock Text="사용처" FontWeight="Bold" FontSize="15" Margin="0,28,0,6"/>
+                                    <TextBlock Text="DevMemoir는 발행하지 않습니다. 이 콘텐츠를 쓴 곳을 적으면 사용일 후 한 달이 지나야 원본이 자동 삭제 후보가 됩니다." Foreground="#687289" FontSize="11" TextWrapping="Wrap"/>
+                                    <TextBlock Text="사용처 제목은 선택한 콘텐츠 제목을 사용합니다." Margin="0,12,0,5" Foreground="#687289"/>
                                     <TextBlock Text="링크 (선택)" Margin="0,10,0,5"/><TextBox x:Name="PublicationUrl"/>
                                     <TextBlock Text="제목 키워드 (선택)" Margin="0,10,0,5"/><TextBox x:Name="PublicationKeywords"/>
-                                    <TextBlock Text="발행일" Margin="0,10,0,5"/><DatePicker x:Name="PublicationDate"/>
-                                    <Button x:Name="PublishButton" Content="발행 기록 등록" Style="{StaticResource PrimaryButton}" Margin="0,14,0,0" HorizontalAlignment="Left" Click="PublishClicked"/>
+                                    <TextBlock Text="사용일" Margin="0,10,0,5"/><DatePicker x:Name="PublicationDate"/>
+                                    <Button x:Name="PublishButton" Content="사용처 추가" Style="{StaticResource PrimaryButton}" Margin="0,14,0,0" HorizontalAlignment="Left" Click="PublishClicked"/>
                                 </StackPanel></ScrollViewer>
                             </Border>
                         </Grid>
                     </Grid>
                 </TabItem>
-                <TabItem Header="발행 기록">
+                <TabItem Header="사용 기록">
                     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <StackPanel Margin="0,0,0,18"><TextBlock Text="PUBLISHED STORIES" Foreground="#6259E8" FontSize="10" FontWeight="Bold"/><TextBlock Text="발행 기록" FontSize="27" FontWeight="Bold" Margin="0,4,0,2"/><TextBlock Text="발행한 콘텐츠를 제목, 링크, 키워드로 다시 찾으세요." Foreground="#687289" FontSize="12"/></StackPanel>
+                    <StackPanel Margin="0,0,0,18"><TextBlock Text="USAGE RECORDS" Foreground="#6259E8" FontSize="10" FontWeight="Bold"/><TextBlock Text="사용 기록" FontSize="27" FontWeight="Bold" Margin="0,4,0,2"/><TextBlock Text="사용처를 적은 콘텐츠를 제목, 링크, 키워드로 다시 찾으세요." Foreground="#687289" FontSize="12"/></StackPanel>
                     <Border Grid.Row="1" Style="{StaticResource Surface}" Padding="22">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Top">
-                                <TextBlock Text="발행 콘텐츠" FontSize="16" FontWeight="Bold"/>
+                                <TextBlock Text="사용한 콘텐츠" FontSize="16" FontWeight="Bold"/>
                                 <TextBox x:Name="PublicationSearch" Margin="0,12,0,12" ToolTip="제목, 링크, 키워드 검색" TextChanged="PublicationSearchChanged"/>
                             </StackPanel>
                             <Button Content="선택한 링크 복사" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Click="CopyPublicationLinkClicked"/>
