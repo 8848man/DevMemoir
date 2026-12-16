@@ -381,6 +381,20 @@ DevMemoir-export-<timestamp>/
 
 Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats)를 기준으로 구현하고, 블로그 편집기에서 실제 붙여넣기 결과를 M1 수용 시험에 포함한다. 영상 렌더러의 라이선스·배포 방식과 출력 품질은 M3 착수 전에 결정한다.
 
+### 9.1 외부 도구용 세션 색인(M4-10, 2026-12-03 결정 반영)
+
+[`session-index` 설계안](integrations/session-index-design-2026-12-01.md) 2장 형식과 4장 결정(위치 A·기본 꺼짐·프로젝트 이름 하위 선택 기본 켜짐)을 이 절로 옮긴다. `capture-bundle`과 달리 장면을 내보내지 않고, 외부 도구가 작업 기록과 시간대를 맞출 세션 목록만 쓴다.
+
+- **설정:** `AppSettings`에 `SessionIndexEnabled`(기본 `false`)와 `SessionIndexIncludeProjectNames`(기본 `true`)를 둔다. 기존 설정 JSON에 값이 없으면 기본값으로 읽는다. 설정 화면의 스위치를 켤 때 담는 항목·담지 않는 항목·파일 경로·"이 파일을 읽는 도구(예: AI 에이전트)에 시각·장면 수·프로젝트 이름이 전달될 수 있음"을 확인 창으로 보여 주고, 사용자가 확인해야 저장한다. 끄는 데는 확인을 받지 않는다.
+- **위치:** `Path.Combine(AppStore.Root, "session-index.json")`. 저장 위치가 바뀌면 같은 폴더 안에서 함께 옮겨진다. 데이터 폴더 밖에는 쓰지 않는다. 설정 화면에 경로와 `경로 복사`를 둔다.
+- **형식:** 루트는 `format`(`devmemoir-session-index-v1`)·`generatedAt`(UTC ISO 8601)·`sessions` 배열이다. 항목은 `sessionId`·`startedAt`·`endedAt`(`sessions` 표 문자열 그대로)·`sceneCount`(그 세션의 `captures` 행 수, 세션 카드와 같은 계산)·`projects`(배열, 항목 `{id, name}`; 이름 하위 선택이 꺼져 있으면 `{id}`만)다. `ended_at IS NULL`인 세션은 넣지 않는다. 정렬은 `startedAt` 내림차순, 프로젝트는 `id` 오름차순이다. `projects`는 그 세션의 어떤 발생이 `project_captures`에 있거나 `content_captures`→`contents.project_id`로 이어진 프로젝트의 합집합이다. 비어 있으면 미분류 세션이다.
+- **넣지 않는 것:** 이미지·썸네일·`payloadKey`·경로, 창 제목·앱 이름·트리거, 세션 제목·캡션·콘텐츠 제목·발행 정보, `capture_gaps`·일시정지, 개발 사건(7.1.4)·정제 기록(7.2)·유사 묶음·지문. 필드를 더하거나 빼면 `format` 버전을 올린다.
+- **쓰는 방식:** DB에서 매번 전체를 다시 만드는 파생 파일이다(덧붙이기 로그가 아니므로 삭제가 바로 반영된다). 같은 폴더의 `session-index.json.tmp`에 쓴 뒤 `File.Move(overwrite: true)`로 바꿔 읽는 쪽이 반쯤 쓴 파일을 보지 않게 한다. 한 함수(`AppStore.RefreshSessionIndex()`)가 설정을 읽어 켜져 있으면 쓰고, 꺼져 있으면 파일과 남은 임시 파일을 지운다.
+- **다시 쓰는 계기:** 저장소의 쓰기 함수가 끝난 뒤 부른다. 세션 종료(`EndSession`, 창 닫기 경로 포함)·비정상 종료 복구(`EndInterruptedSessions`), 세션 프로젝트 연결(`AssignSessionToProjects`), 장면의 프로젝트·콘텐츠 관계(`SetProjectCapture`·`AddCaptureToContent`·`RemoveCaptureFromContent`), 정제 확정·초안 삭제(`ConfirmRefine`·`DeleteDraftContent`), 장면·세션 삭제(`DeleteCapture`·`DeleteSession`, M4-08 일괄 삭제도 이 경로), 자동 정리(`CleanupExpired`), 앱 시작(`AppStore` 생성), 설정 저장(색인 항목이 바뀌었을 때). 세션 시작·장면 저장은 기록 중 세션만 바꾸므로 부르지 않는다. 현재 쓰기 함수에는 프로젝트 이름 변경·프로젝트 삭제가 없다. 생기면 계기에 더한다.
+- **실패:** 쓰기·삭제 실패는 예외로 올리지 않는다. 기록·저장 흐름을 막지 않고 `AppStore.SessionIndexStatus`에 마지막 결과(시각·성공/실패 사유)를 남겨 설정 화면에 보인다. 다음 계기에 다시 쓴다. 실패 사유에 파일 내용은 넣지 않는다.
+- **개인정보 요약:** 설정의 개인정보 요약 아래에 "외부 도구용 세션 색인: 켜짐/꺼짐 · 경로 · 담는 항목"을 보인다. 기본 꺼짐이므로 고지 버전(M1-12)은 올리지 않는다(설계안 5장 4행).
+- **자체 점검(`--self-test-session-index`):** 격리된 임시 저장소와 합성 PNG로 M4-10 확인 방법을 점검한다. 기본 설정 파일 0개, 켠 뒤 종료 세션만·기록 중 세션 제외, 합성 창 제목·앱 이름·캡션·세션 제목·`payloadKey` 문자열 없음, 프로젝트 연결·콘텐츠 추가 뒤 `projects` 갱신과 이름 하위 선택 끔, 장면 삭제 뒤 `sceneCount` 감소·세션 삭제 뒤 항목 제거, 비정상 종료 복구(`EndInterruptedSessions`) 뒤 항목 생성, 끄면 파일 삭제, 색인 경로를 쓸 수 없게 막아도 세션 종료·장면 저장 성공과 실패 상태 기록.
+
 ## 10. 구현 순서와 검증
 
 | 순서 | 구현 묶음 | 검증 증거 |
@@ -394,6 +408,7 @@ Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](http
 | 6 | M3 이미지 정제(6장 정제 기록·7.2절): 정제 기록 표·확정 트랜잭션 → 앱 바뀔 때만·N장·작업 화면별 명령과 미리보기 패널 → M2-03 구현 뒤 반복 대표·기다린 화면 | 설계안 8.2 C1–C6·P1–P3·G1–G2 합성 자체 점검, 7.2 삭제 점검, 원격 전송 0건 |
 | 7 | M4 개발 사건 기록(6.1·7.1절): 스키마·삭제 전파 → 사용자 입력·링크 제안 → 에이전트 기록 CLI·결과 보고 → 설계안 7장 내부 실험 1·2단계 | 7.1.3 자체 점검 통과, 실제 세션 2회에서 사건별 발견→시도→조치→재검증을 원본 증거와 함께 다시 엶, 원격 전송 0건 |
 | 8 | M4-09 사건 흐름 정제(M4-01·M4-04 구현 뒤) | 설계안 8.2 G3 합성 자체 점검, 사건·링크 상태 변화 0건 |
+| 9 | M4-10 외부 도구용 세션 색인(9.1절): 설정·파생 파일 쓰기·쓰기 계기 → 설정 화면·개인정보 요약 | `--self-test-session-index` 합성 점검, 실제 볼트 조율자가 파일을 읽어 시간대를 맞추는 실사용 확인(볼트 쪽), 원격 전송 0건 |
 
 첫 구현은 자체 테스트 창의 WGC 캡처와 합성 저장 자료로 기술 가능성을 확인했다. 일반 개발 세션의 API·프레임 비용·프라이버시 전제는 여전히 M0 검증 대상이다. 수치 목표는 실제 측정 뒤 설정한다.
 
