@@ -674,7 +674,7 @@ public partial class MainWindow : Window
         if (session is null) return;
         var eventCount = _store.CountDevEvents(sessionId);
         var message = $"'{session.DisplayTitle}' 세션과 장면 {session.CaptureCount}장, 개발 사건 {eventCount}건을 삭제할까요?\n\n" +
-            "이 장면들의 프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 발행 기록의 제목과 링크는 남습니다.";
+            "이 장면들의 프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 사용 기록의 제목과 링크는 남습니다.";
         if (MessageBox.Show(this, message, "세션 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
         try
@@ -822,7 +822,7 @@ public partial class MainWindow : Window
     private void UpdateNavigation()
     {
         var nav = new[] { TimelineNav, BundleNav, PublishedNav, SettingsNav };
-        var labels = new[] { "타임라인", "콘텐츠 묶음", "발행 기록", "설정" };
+        var labels = new[] { "타임라인", "콘텐츠 묶음", "사용 기록", "설정" };
         for (var i = 0; i < nav.Length; i++)
         {
             var active = i == Pages.SelectedIndex;
@@ -1152,7 +1152,7 @@ public partial class MainWindow : Window
     private void DeleteCaptureClicked(object sender, RoutedEventArgs e)
     {
         if (_detailRow is not CaptureRow row) return;
-        if (MessageBox.Show("이 장면을 삭제할까요? 발행 기록의 링크와 제목은 유지됩니다. 이미 내보낸 사본은 별도로 남습니다.", "삭제 확인",
+        if (MessageBox.Show("이 장면을 삭제할까요? 사용 기록의 링크와 제목은 유지됩니다. 이미 내보낸 사본은 별도로 남습니다.", "삭제 확인",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         _store.DeleteCapture(row.Id);
         CloseDetail();
@@ -1207,7 +1207,7 @@ public partial class MainWindow : Window
     {
         if (_selectedContentId is not long contentId || _selectedRows.Count == 0 || PublicationDate.SelectedDate is null)
         {
-            MessageBox.Show("장면이 있는 콘텐츠와 발행일을 선택해 주세요.");
+            MessageBox.Show("장면이 있는 콘텐츠와 사용일을 선택해 주세요.");
             return;
         }
         try { _store.PublishContent(contentId, PublicationUrl.Text, PublicationKeywords.Text,
@@ -1216,7 +1216,7 @@ public partial class MainWindow : Window
         PublicationUrl.Clear(); PublicationKeywords.Clear();
         RefreshAll();
         Pages.SelectedIndex = 2;
-        SetStatus("발행 기록을 등록했습니다. 원본은 발행 후 1개월부터 용량 정책의 삭제 후보가 됩니다.");
+        SetStatus("사용처를 추가했습니다. 원본은 사용일 후 1개월부터 용량 정책의 삭제 후보가 됩니다.");
     }
 
     private void PublicationSearchChanged(object sender, TextChangedEventArgs e)
@@ -1236,11 +1236,11 @@ public partial class MainWindow : Window
     {
         if (PublicationList.SelectedItem is not PublicationRow row || string.IsNullOrWhiteSpace(row.Url))
         {
-            MessageBox.Show("링크가 있는 발행 기록을 선택해 주세요.");
+            MessageBox.Show("링크가 있는 사용 기록을 선택해 주세요.");
             return;
         }
         Clipboard.SetText(row.Url);
-        SetStatus("발행 링크를 복사했습니다.");
+        SetStatus("사용처 링크를 복사했습니다.");
     }
 
     private async void SaveSettingsClicked(object sender, RoutedEventArgs e)
@@ -1290,7 +1290,7 @@ public partial class MainWindow : Window
     {
         var count = _store.CleanupExpired(_store.Settings.CleanupStartBytes);
         RefreshAll();
-        SetStatus(count + "개 만료 원본을 정리했습니다. 미발행 원본은 유지했습니다.");
+        SetStatus(count + "개 만료 원본을 정리했습니다. 사용 기록이 없는 원본은 유지했습니다.");
     }
 
     private void SessionIndexEnabledClicked(object sender, RoutedEventArgs e)
@@ -1383,7 +1383,7 @@ public partial class MainWindow : Window
         var scenes = selected.Sum(s => s.CaptureCount);
         var events = selected.Sum(s => s.EventCount);
         var message = $"선택한 세션 {selected.Count}개와 장면 {scenes}장, 개발 사건 {events}건을 삭제할까요?\n\n" +
-            "프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 발행 기록의 제목과 링크는 남습니다.";
+            "프로젝트·콘텐츠 연결도 제거됩니다. 다른 세션에서 쓰는 동일 원본은 유지되며, 사용 기록의 제목과 링크는 남습니다.";
         if (MessageBox.Show(this, message, "미분류 세션 일괄 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
         try

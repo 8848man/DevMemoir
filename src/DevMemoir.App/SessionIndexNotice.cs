@@ -4,7 +4,7 @@ namespace DevMemoir.App;
 internal static class SessionIndexNotice
 {
     internal const string Contents = "종료된 세션의 세션 id, 시작·끝 시각, 장면 수, 프로젝트(id와 선택 시 이름)";
-    internal const string Excluded = "이미지·썸네일·이미지 키, 창 제목, 앱 이름, 촬영 트리거, 세션 제목, 캡션, 콘텐츠 제목, 발행 정보, 개발 사건, 기록 중인 세션";
+    internal const string Excluded = "이미지·썸네일·이미지 키, 창 제목, 앱 이름, 촬영 트리거, 세션 제목, 캡션, 콘텐츠 제목, 사용 기록, 개발 사건, 기록 중인 세션";
 
     internal static string EnableConfirmation(string path, bool includeProjectNames) => $"""
         외부 도구용 세션 색인을 켤까요?

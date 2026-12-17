@@ -111,7 +111,7 @@ DevMemoir-bundle-<yyyyMMdd-HHmmss>-<bundleId 앞 8자>/
 | 창 제목, 입력 문자열, 클립보드, URL | 수집·내보내기 금지 경계(AGENTS.md 4장, 구현 설계 7장). |
 | 픽셀 해시 단독 필드 | `devmemoir-v2`와 같이 `payloadKey`만 쓴다. |
 | AI 캡션·맥락 | DevMemoir 밖의 워커가 AssetsManager 표준 노드를 읽어 별도 산출물로 만든다. 그 산출물은 `bundleId` + 장면 `id`로 이 묶음을 가리킨다. 이 manifest를 고쳐 쓰지 않는다. |
-| 발행 URL·발행 시각 | PostGen의 `publish-receipt`가 담당한다. DevMemoir 보관 규칙과의 연결은 별도 명세 개정 과제다(기존 P1-1 결정 변경이라 사람 결정 필요). |
+| 발행 URL·발행 시각 | PostGen의 `publish-receipt`가 담당한다. DevMemoir 보관 규칙과의 연결은 2026-12-03 사용자 결정([개정안](../reviews/publish-receipt-spec-amendment-2026-12-02.md) 질문 1–5, [명세](../product-spec-v0.3.md) 6장)으로 정했다: 영수증은 DevMemoir의 **사용 기록** 출처 하나(`publish-receipt`)로, 사용자가 파일을 골라 가져오고 확인한 뒤 영수증에 적힌 장면만 장면 단위로 사용 처리한다. 영수증의 장면 id는 이 묶음의 `bundleId`로 내보낸 장면이어야 하며 아니면 무시하고 사용자에게 보인다. 그래서 DevMemoir는 내보낸 `bundleId`→장면 id 목록을 로컬에 남긴다([구현 설계](../windows-implementation-v0.1.md) 6·9장). 영수증 형식과 가져오기 구현은 PostGen과 함께 볼트 ADR-014 ④단계(명세 8장 M6 이후)에서 정한다. 이 manifest에는 여전히 넣지 않는다. |
 | 세션 시작·끝·장면 수 | `session-index` 계약(별도 과제, 개인정보 정책 결정과 함께). |
 | 볼트 경로·볼트 프로젝트 id | DevMemoir는 볼트에 묶이지 않는다. |
 

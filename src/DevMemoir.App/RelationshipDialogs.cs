@@ -72,7 +72,7 @@ internal static class RelationshipDialogs
         {
             var box = new CheckBox
             {
-                Content = content.Title + (content.Published ? " · 발행됨" : ""),
+                Content = content.Title + (content.Published ? " · 사용처 있음" : ""),
                 IsChecked = content.ContainsCapture, IsEnabled = content.CanEdit,
                 Margin = new Thickness(0, 9, 0, 9), FontSize = 13
             };
