@@ -24,6 +24,8 @@ jobs:
         run: dotnet test DevMemoir.sln --configuration Release --no-build --no-restore
       - name: Test storage and data integrity
         run: dotnet run --project src/DevMemoir.App/DevMemoir.App.csproj --configuration Release --no-build --no-restore -- --self-test-store
+      - name: Test session index
+        run: dotnet run --project src/DevMemoir.App/DevMemoir.App.csproj --configuration Release --no-build --no-restore -- --self-test-session-index
       - name: Test image refinement
         run: dotnet run --project src/DevMemoir.App/DevMemoir.App.csproj --configuration Release --no-build --no-restore -- --self-test-refine
       - name: Test event pipe

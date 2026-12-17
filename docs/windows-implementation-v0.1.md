@@ -383,7 +383,7 @@ Windows 이미지 클립보드는 [Microsoft의 클립보드 형식 문서](http
 
 ### 9.1 외부 도구용 세션 색인(M4-10, 2026-12-03 결정 반영)
 
-[`session-index` 설계안](integrations/session-index-design-2026-12-01.md) 2장 형식과 4장 결정(위치 A·기본 꺼짐·프로젝트 이름 하위 선택 기본 켜짐)을 이 절로 옮긴다. `capture-bundle`과 달리 장면을 내보내지 않고, 외부 도구가 작업 기록과 시간대를 맞출 세션 목록만 쓴다.
+[`session-index` 설계안](integrations/session-index-design-2026-12-01.md) 2장 형식과 4장 결정(위치 A·기본 꺼짐·프로젝트 이름 하위 선택 기본 켜짐)을 이 절로 옮긴다. `capture-bundle`과 달리 장면을 내보내지 않고, 외부 도구가 작업 기록과 시간대를 맞출 세션 목록만 쓴다. 2026-12-16 첫 구현 후보(`Data/SessionIndex.cs`)가 이 절을 따르며 합성 자체 점검만 거쳤다.
 
 - **설정:** `AppSettings`에 `SessionIndexEnabled`(기본 `false`)와 `SessionIndexIncludeProjectNames`(기본 `true`)를 둔다. 기존 설정 JSON에 값이 없으면 기본값으로 읽는다. 설정 화면의 스위치를 켤 때 담는 항목·담지 않는 항목·파일 경로·"이 파일을 읽는 도구(예: AI 에이전트)에 시각·장면 수·프로젝트 이름이 전달될 수 있음"을 확인 창으로 보여 주고, 사용자가 확인해야 저장한다. 끄는 데는 확인을 받지 않는다.
 - **위치:** `Path.Combine(AppStore.Root, "session-index.json")`. 저장 위치가 바뀌면 같은 폴더 안에서 함께 옮겨진다. 데이터 폴더 밖에는 쓰지 않는다. 설정 화면에 경로와 `경로 복사`를 둔다.

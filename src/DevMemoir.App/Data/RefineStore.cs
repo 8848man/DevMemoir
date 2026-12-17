@@ -296,6 +296,7 @@ internal sealed partial class AppStore
                 ("$run", runId), ("$content", contentId), ("$label", part.Label.Length == 0 ? null : part.Label));
         }
         tx.Commit();
+        RefreshSessionIndex();
         return (runId, created);
     }
 
@@ -303,5 +304,6 @@ internal sealed partial class AppStore
     {
         using var db = Open();
         Execute(db, "DELETE FROM contents WHERE id=$id AND publication_id IS NULL", ("$id", contentId));
+        RefreshSessionIndex();
     }
 }

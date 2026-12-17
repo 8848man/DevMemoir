@@ -172,3 +172,11 @@
 - `.github/workflows/ci.yml`에 모든 PR의 Windows 2025 러너에서 .NET 10으로 `DevMemoir.sln` 복원·Release 빌드·`dotnet test`를 실행하는 검사를 추가했다. 별도 테스트 프로젝트가 아직 없으므로 현재 `dotnet test`는 테스트를 발견하지 않는다. 같은 작업에서 앱의 합성 저장소·이미지 정제·사건 파이프·캡처 제외 자체 점검을 실행해 실질적인 실패 신호를 제공한다. 이 검사에는 실제 사용자 화면 캡처가 없다.
 - 로컬 Windows 10.0.26300, .NET SDK 10.0.401에서 `dotnet restore DevMemoir.sln`, Release 빌드(경고 0·오류 0), `dotnet test DevMemoir.sln --configuration Release --no-build --no-restore`, 네 자체 점검이 모두 종료 코드 0이었다. 제한된 셸의 첫 복원은 NuGet 소켓 접근 거부(NU1301)로 실패했고 네트워크 접근이 허용된 셸에서 복원했다.
 - GitHub Actions 실행 결과와 필수 상태 검사 이름은 PR에서 확인해야 한다. 브랜치 보호·자동 병합 설정은 이 워크플로만으로 활성화되지 않는다. 이 CI는 M1 실제 개발 세션 검증을 대신하지 않는다.
+
+## 2026-12-16 M4-10 외부 도구용 세션 색인 첫 구현 후보
+
+- `origin/main` `9812096` 위의 명세 반영 커밋(M4-10, [구현 설계 9.1절](windows-implementation-v0.1.md))에서 시작했다. `AppSettings`에 `SessionIndexEnabled`(기본 꺼짐)·`SessionIndexIncludeProjectNames`(기본 켜짐)를 더했다. `AppStore.RefreshSessionIndex()`가 켜져 있으면 `<저장 위치>\session-index.json`을 DB에서 다시 만들어 `.tmp`에 쓴 뒤 원자적으로 바꾸고, 꺼져 있으면 파일을 지운다. 실패는 예외로 올리지 않고 `SessionIndexStatus`에 남긴다.
+- 쓰기 계기: `AppStore` 생성(앱 시작), 색인 설정 변경, `EndSession`·`EndInterruptedSessions`, `AssignSessionToProjects`·`SetProjectCapture`·`AddCaptureToContent`·`RemoveCaptureFromContent`, `ConfirmRefine`·`DeleteDraftContent`, `DeleteCapture`·`DeleteSession`(M4-08 일괄 삭제 포함), `CleanupExpired`.
+- 설정 화면에 스위치(켤 때 담는 항목·담지 않는 항목·경로·외부 도구 전달 가능성 확인 창), 프로젝트 이름 하위 선택, 파일 경로·`경로 복사`, 마지막 쓰기 상태를 두고, 개인정보 요약 아래에 색인 상태 줄을 더했다. 기본 꺼짐이라 고지 버전(M1-12)은 올리지 않았다.
+- 검증: 로컬 Windows 10.0.26300, .NET SDK 10.0.401에서 Debug·Release 빌드 경고 0·오류 0, `dotnet test` 종료 0. 새 `--self-test-session-index`(격리된 임시 저장소·합성 PNG) 결과 `%TEMP%/devmemoir-session-index-check.json`의 `success: true`: 기본 파일 0개, 켜면 종료 세션만(기록 중 제외), 합성 창 제목·앱 이름·캡션·세션 제목·이미지 키 없음과 허용 필드만, 직접 보관·콘텐츠 프로젝트와 이름 하위 선택, 콘텐츠 관계 제거, 장면 삭제 뒤 장면 수 감소·세션 삭제 뒤 항목 제거, 재시작 뒤 비정상 종료 복구 항목, 시작 시각 내림차순, 색인 경로를 막아도 세션 종료·장면 저장 성공과 실패 상태·다음 계기 재쓰기, 끄면 파일 삭제. 기존 `--self-test-store`·`--self-test-refine`·`--self-test-event-pipe`·`--self-test-exclusion`·`--self-test-ui`·`--self-test-privacy-ui` 종료 0. CI에 `--self-test-session-index` 단계를 더했다. 사용자 화면이나 다른 앱 창은 촬영하지 않았다.
+- 남음: 설정 화면의 확인 창을 실제로 눌러 켜고 끄는 수동 조작, 실제 개발 세션에서의 쓰기 계기 확인, 볼트 조율자가 파일을 읽어 시간대를 맞추는 실사용 확인(볼트 쪽 과제). 따라서 M4-10은 `부분 구현`으로 둔다.

@@ -30,6 +30,12 @@ public partial class App : Application
             catch { Shutdown(1); }
             return;
         }
+        if (e.Args.Contains("--self-test-session-index"))
+        {
+            try { SessionIndexSelfTest.Run(); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
         if (e.Args.Contains("--self-test-refine"))
         {
             try { RefineSelfTest.Run(); Shutdown(0); }
