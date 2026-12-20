@@ -5,6 +5,18 @@ namespace DevMemoir.App.Data;
 
 internal sealed partial class AppStore
 {
+    public sealed record DevEventRow(string Id, string Title, string Kind, string State, string OpenedAt, string? ClosedAt)
+    {
+        public override string ToString() => $"{Title} · {State}";
+    }
+    public sealed record DevEntryRow(long Id, string At, string Type, string Assertion, string Author, string Body, string? Outcome)
+    {
+        public override string ToString() => $"{DateTimeOffset.Parse(At).LocalDateTime:g} · {Type} · {Author}: {Body}";
+    }
+    public sealed record DevEvidenceRow(string Kind, string Id, string Role, string State, string LinkedBy)
+    {
+        public override string ToString() => $"{Kind} #{Id} · {Role} · {State} ({LinkedBy})";
+    }
     private static readonly string[] EventKinds = ["problem", "performance", "change", "other"];
     private static readonly string[] EntryTypes = ["observation", "hypothesis", "attempt", "action", "verification", "note", "evidence_missing"];
     private static readonly string[] Assertions = ["observed", "user_confirmed", "hypothesis"];
@@ -88,7 +100,158 @@ internal sealed partial class AppStore
         Execute(db, "INSERT INTO dev_events(id,session_id,title,kind,opened_at,opened_by) VALUES($id,$session,$title,$kind,$at,$author)",
             ("$id", id), ("$session", sessionId), ("$title", title), ("$kind", kind),
             ("$at", DateTimeOffset.UtcNow.ToString("O")), ("$author", author));
+        SuggestTimeWindowEvidence(id, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(2));
         return id;
+    }
+
+    public string OpenUserDevEvent(string sessionId, string title, string kind)
+    {
+        title = Redact(Required(title, "title", 160));
+        kind = Choice(kind, "kind", EventKinds);
+        var id = Guid.NewGuid().ToString("N");
+        using (var db = Open())
+        {
+            if (Scalar(db, "SELECT 1 FROM sessions WHERE id=$id", ("$id", sessionId)) is null)
+                throw new ArgumentException("Session does not exist.");
+            Execute(db, "INSERT INTO dev_events(id,session_id,title,kind,opened_at,opened_by) VALUES($id,$session,$title,$kind,$at,'user')",
+                ("$id", id), ("$session", sessionId), ("$title", title), ("$kind", kind),
+                ("$at", DateTimeOffset.UtcNow.ToString("O")));
+        }
+        SuggestTimeWindowEvidence(id, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(2));
+        return id;
+    }
+
+    public List<DevEventRow> ListDevEvents(string sessionId)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,title,kind,state,opened_at,closed_at FROM dev_events WHERE session_id=$session ORDER BY opened_at DESC";
+        cmd.Parameters.AddWithValue("$session", sessionId);
+        using var rows = cmd.ExecuteReader();
+        var result = new List<DevEventRow>();
+        while (rows.Read()) result.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3),
+            rows.GetString(4), rows.IsDBNull(5) ? null : rows.GetString(5)));
+        return result;
+    }
+
+    public List<DevEntryRow> ListDevEntries(string eventId)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT id,at,entry_type,assertion,author,body,outcome FROM dev_event_entries WHERE event_id=$id ORDER BY id";
+        cmd.Parameters.AddWithValue("$id", eventId);
+        using var rows = cmd.ExecuteReader();
+        var result = new List<DevEntryRow>();
+        while (rows.Read()) result.Add(new(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), rows.GetString(3),
+            rows.GetString(4), rows.GetString(5), rows.IsDBNull(6) ? null : rows.GetString(6)));
+        return result;
+    }
+
+    public List<DevEvidenceRow> ListDevEvidence(string eventId)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT evidence_kind,evidence_id,role,link_state,linked_by FROM dev_event_evidence WHERE event_id=$id AND link_state<>'dismissed' ORDER BY linked_at";
+        cmd.Parameters.AddWithValue("$id", eventId);
+        using var rows = cmd.ExecuteReader();
+        var result = new List<DevEvidenceRow>();
+        while (rows.Read()) result.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3), rows.GetString(4)));
+        return result;
+    }
+
+    public List<string> ListDevGaps(string eventId)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT g.at,g.reason FROM capture_gaps g JOIN dev_events e ON e.session_id=g.session_id
+            WHERE e.id=$id AND g.at>=e.opened_at AND g.at<=COALESCE(e.closed_at,$now) ORDER BY g.at
+            """;
+        cmd.Parameters.AddWithValue("$id", eventId);
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        using var rows = cmd.ExecuteReader();
+        var result = new List<string>();
+        while (rows.Read()) result.Add($"{DateTimeOffset.Parse(rows.GetString(0)).LocalDateTime:g} · {rows.GetString(1)}");
+        return result;
+    }
+
+    public long AddUserDevEntry(string eventId, string type, string body, string? outcome = null)
+    {
+        type = Choice(type, "entry type", EntryTypes);
+        body = Redact(Required(body, "body", 2000));
+        if (outcome is not null && (type != "verification" || !new[] { "pass", "fail", "inconclusive" }.Contains(outcome)))
+            throw new ArgumentException("Invalid verification outcome.");
+        using var db = Open();
+        if (Scalar(db, "SELECT 1 FROM dev_events WHERE id=$id", ("$id", eventId)) is null) throw new ArgumentException("Event does not exist.");
+        return Convert.ToInt64(Scalar(db, """
+            INSERT INTO dev_event_entries(event_id,at,entry_type,assertion,author,body,outcome)
+            VALUES($id,$at,$type,'user_confirmed','user',$body,$outcome); SELECT last_insert_rowid();
+            """, ("$id", eventId), ("$at", DateTimeOffset.UtcNow.ToString("O")), ("$type", type),
+            ("$body", body), ("$outcome", outcome)));
+    }
+
+    public void SetDevEventState(string eventId, string state)
+    {
+        state = Choice(state, "state", ["open", "resolved_verified", "resolved_unverified", "abandoned"]);
+        using var db = Open();
+        if (state == "resolved_verified" && Scalar(db, """
+            SELECT 1 FROM dev_event_entries n JOIN dev_event_evidence l ON l.entry_id=n.id
+            WHERE n.event_id=$id AND n.entry_type='verification' AND n.outcome='pass'
+              AND l.link_state='confirmed' LIMIT 1
+            """, ("$id", eventId)) is null)
+            throw new InvalidOperationException("A passing verification with confirmed evidence is required.");
+        Execute(db, "UPDATE dev_events SET state=$state,closed_at=$closed WHERE id=$id",
+            ("$state", state), ("$closed", state == "open" ? null : DateTimeOffset.UtcNow.ToString("O")), ("$id", eventId));
+        if (state != "open")
+        {
+            var opened = Scalar(db, "SELECT opened_at FROM dev_events WHERE id=$id", ("$id", eventId))?.ToString();
+            if (opened is not null) SuggestTimeWindowEvidence(eventId, DateTimeOffset.Parse(opened), TimeSpan.FromMinutes(2));
+        }
+    }
+
+    public void SetDevEvidenceState(string eventId, DevEvidenceRow evidence, bool confirm)
+    {
+        using var db = Open();
+        Execute(db, confirm
+            ? "UPDATE dev_event_evidence SET link_state='confirmed',linked_by='user' WHERE event_id=$event AND evidence_kind=$kind AND evidence_id=$id AND role=$role"
+            : "UPDATE dev_event_evidence SET link_state='dismissed',linked_by='user' WHERE event_id=$event AND evidence_kind=$kind AND evidence_id=$id AND role=$role",
+            ("$event", eventId), ("$kind", evidence.Kind), ("$id", evidence.Id), ("$role", evidence.Role));
+    }
+
+    public void AddUserDevCaptureLink(string eventId, long captureId, string role, long? entryId = null)
+    {
+        role = Choice(role, "evidence role", EvidenceRoles);
+        using var db = Open();
+        if (Scalar(db, "SELECT 1 FROM captures WHERE id=$id", ("$id", captureId)) is null) throw new ArgumentException("Capture does not exist.");
+        Execute(db, """
+            INSERT OR REPLACE INTO dev_event_evidence(event_id,evidence_kind,evidence_id,role,entry_id,linked_by,link_state,linked_at)
+            VALUES($event,'capture',$id,$role,$entry,'user','confirmed',$at)
+            """, ("$event", eventId), ("$id", captureId.ToString()), ("$role", role), ("$entry", entryId),
+            ("$at", DateTimeOffset.UtcNow.ToString("O")));
+    }
+
+    public void SuggestTimeWindowEvidence(string eventId, DateTimeOffset anchor, TimeSpan radius)
+    {
+        using var db = Open();
+        var session = Scalar(db, "SELECT session_id FROM dev_events WHERE id=$id", ("$id", eventId))?.ToString();
+        if (session is null) throw new ArgumentException("Event does not exist.");
+        var from = anchor.Subtract(radius).ToUniversalTime().ToString("O");
+        var to = anchor.Add(radius).ToUniversalTime().ToString("O");
+        // A point gap has no end time. Treat an exclusion gap as a boundary: do not propose scenes across it.
+        Execute(db, """
+            INSERT OR IGNORE INTO dev_event_evidence(event_id,evidence_kind,evidence_id,role,linked_by,link_state,linked_at)
+            SELECT $event,'capture',CAST(c.id AS TEXT),'context','rule:time_window','suggested',$now
+            FROM captures c WHERE c.session_id=$session AND c.captured_at BETWEEN $from AND $to
+              AND NOT EXISTS (SELECT 1 FROM capture_gaps g WHERE g.session_id=$session
+                AND g.reason='excluded_window' AND g.at BETWEEN MIN(c.captured_at,$anchor) AND MAX(c.captured_at,$anchor))
+            """, ("$event", eventId), ("$session", session), ("$from", from), ("$to", to),
+            ("$anchor", anchor.ToUniversalTime().ToString("O")), ("$now", DateTimeOffset.UtcNow.ToString("O")));
+        Execute(db, """
+            INSERT OR IGNORE INTO dev_event_evidence(event_id,evidence_kind,evidence_id,role,linked_by,link_state,linked_at)
+            SELECT $event,'capture_gap',CAST(g.id AS TEXT),'context','rule:time_window','suggested',$now
+            FROM capture_gaps g WHERE g.session_id=$session AND g.at BETWEEN $from AND $to
+            """, ("$event", eventId), ("$session", session), ("$from", from), ("$to", to),
+            ("$now", DateTimeOffset.UtcNow.ToString("O")));
     }
 
     public long AddDevEventEntry(string sessionId, string eventId, string type, string assertion, string author,
@@ -114,7 +277,8 @@ internal sealed partial class AppStore
     }
 
     public long ReportDevRun(string sessionId, string eventId, string kind, string label, string outcome,
-        string author, DateTimeOffset started, DateTimeOffset ended, int? passed, int? failed, int? skipped, string? vcsRef)
+        string author, DateTimeOffset started, DateTimeOffset ended, int? passed, int? failed, int? skipped, string? vcsRef,
+        bool suppressSuggestions = false)
     {
         kind = Choice(kind, "run kind", ["build", "test", "run"]);
         outcome = Choice(outcome, "run outcome", ["pass", "fail", "error", "cancelled"]);
@@ -171,6 +335,7 @@ internal sealed partial class AppStore
         link.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
         link.ExecuteNonQuery();
         tx.Commit();
+        if (!suppressSuggestions && outcome is ("fail" or "error")) SuggestTimeWindowEvidence(eventId, ended, TimeSpan.FromMinutes(1));
         return id;
     }
 
@@ -216,7 +381,7 @@ internal sealed partial class AppStore
             INSERT INTO dev_event_entries(event_id,at,entry_type,assertion,author,body)
             SELECT event_id,$at,'evidence_missing','observed','rule:deletion',
                    $body || ' (역할: ' || role || ')' FROM dev_event_evidence
-            WHERE evidence_kind=$kind AND evidence_id=$id;
+            WHERE evidence_kind=$kind AND evidence_id=$id AND link_state<>'dismissed';
             DELETE FROM dev_event_evidence WHERE evidence_kind=$kind AND evidence_id=$id;
             """;
         note.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));

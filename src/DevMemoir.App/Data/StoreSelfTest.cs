@@ -216,6 +216,7 @@ internal static class StoreSelfTest
             Require(File.Exists(sharedPath), "An image shared with another session must remain");
             Require(store.ListPublications().Count == publicationsBeforeDelete, "Published titles and links must remain");
             TestDevEvents(store, root, window);
+            TestUserDevEvents(store, window);
             TestPausedDevEventInput(store, root);
             TestCleanupCandidates(store, root, window);
             File.WriteAllText(resultPath, JsonSerializer.Serialize(new
@@ -510,6 +511,31 @@ internal static class StoreSelfTest
             Require(Convert.ToInt32(command.ExecuteScalar()) >= 2, "Deleted evidence must leave missing evidence notes.");
         }
         store.DeleteSession(other);
+    }
+
+    private static void TestUserDevEvents(AppStore store, WindowInfo window)
+    {
+        var session = store.StartSession();
+        var capture = store.SaveCapture(session, window, "test", Png(44));
+        var eventId = store.OpenUserDevEvent(session, "Synthetic user event", "problem");
+        Require(store.ListDevEvidence(eventId).Any(e => e.Kind == "capture" && e.Id == capture.Id.ToString() &&
+            e.State == "suggested"), "Opening an event must propose nearby scenes.");
+        var suggested = store.ListDevEvidence(eventId).First(e => e.Kind == "capture");
+        store.SetDevEvidenceState(eventId, suggested, false);
+        store.SuggestTimeWindowEvidence(eventId, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(2));
+        Require(store.ListDevEvidence(eventId).All(e => e.Id != capture.Id.ToString()),
+            "A dismissed rule link must not reappear.");
+        var verification = store.AddUserDevEntry(eventId, "verification", "Synthetic passing check", "pass");
+        try { store.SetDevEventState(eventId, "resolved_verified"); throw new Exception("Verification without evidence was accepted."); }
+        catch (InvalidOperationException) { }
+        store.AddUserDevCaptureLink(eventId, capture.Id, "verification", verification);
+        store.SetDevEventState(eventId, "resolved_verified");
+        Require(store.ListDevEvents(session).Single().State == "resolved_verified", "Confirmed verification must close the event.");
+        store.SetDevEventState(eventId, "open");
+        Require(store.ListDevEntries(eventId).Any(e => e.Id == verification), "Reopening must preserve entries.");
+        store.RecordGap(session, "manual_paused");
+        Require(store.ListDevGaps(eventId).Any(g => g.Contains("manual_paused")), "Event view must show a pause gap.");
+        store.DeleteSession(session);
     }
 
     private static void TestPausedDevEventInput(AppStore store, string root)

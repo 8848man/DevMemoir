@@ -696,6 +696,16 @@ public partial class MainWindow : Window
         var session = await Dispatcher.InvokeAsync(() =>
             DevEventInputGate.AcceptedSession(_store, _sessionId, _stopping, ref _eventInputPausedReported));
         if (session is null) return new { ok = false, error = "Recording is stopped or paused." };
+        var suppressed = await Dispatcher.InvokeAsync(() =>
+        {
+            var foreground = ForegroundWindow.Current();
+            var settings = _store.Settings;
+            return foreground is not null &&
+                ((settings.ExcludedProcesses ?? []).Contains(foreground.ProcessName, StringComparer.OrdinalIgnoreCase) ||
+                 CaptureExclusion.Matches(foreground, settings));
+        });
+        if (suppressed && request.Command != "result")
+            return new { ok = false, error = "Excluded window: only numeric results are accepted." };
 
         return await Task.Run<object>(() => request.Command switch
         {
@@ -703,8 +713,8 @@ public partial class MainWindow : Window
             "entry" => new { ok = true, id = _store.AddDevEventEntry(session, request.EventId!, request.EntryType!,
                 request.Assertion!, request.Author!, request.Body!, request.Outcome) },
             "result" => new { ok = true, id = _store.ReportDevRun(session, request.EventId!, request.Kind!,
-                request.Label!, request.Outcome!, request.Author!, DateTimeOffset.Parse(request.StartedAt!),
-                DateTimeOffset.Parse(request.EndedAt!), request.Passed, request.Failed, request.Skipped, request.VcsRef) },
+                suppressed ? "제외 창에서 보고된 결과" : request.Label!, request.Outcome!, request.Author!, DateTimeOffset.Parse(request.StartedAt!),
+                DateTimeOffset.Parse(request.EndedAt!), request.Passed, request.Failed, request.Skipped, suppressed ? null : request.VcsRef, suppressed) },
             "link" => SuggestLink(),
             _ => throw new ArgumentException("Unknown command.")
         });
@@ -715,6 +725,12 @@ public partial class MainWindow : Window
                 request.Role!, request.Author!);
             return new { ok = true };
         }
+    }
+
+    private void DevEventsClicked(object sender, RoutedEventArgs e)
+    {
+        if (_selectedSessionId is not null)
+            new DevEventsWindow(this, _store, _selectedSessionId).ShowDialog();
     }
 
     private void ProjectSceneSelectionChanged(object sender, SelectionChangedEventArgs e)
