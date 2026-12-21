@@ -730,7 +730,13 @@ public partial class MainWindow : Window
     private void DevEventsClicked(object sender, RoutedEventArgs e)
     {
         if (_selectedSessionId is not null)
-            new DevEventsWindow(this, _store, _selectedSessionId).ShowDialog();
+        {
+            var window = new DevEventsWindow(this, _store, _selectedSessionId);
+            window.ShowDialog();
+            if (window.RefineEventId is string eventId)
+                OpenRefine("dev_event", eventId, _store.RefineInputIds("dev_event", eventId),
+                    window.RefineEventTitle + " · 사건 흐름", null, null);
+        }
     }
 
     private void ProjectSceneSelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -20,6 +20,8 @@ internal sealed class DevEventsWindow : Window
     private readonly ComboBox _capture = new() { Width = 360 };
     private readonly ComboBox _role = Choices("context", "before", "after", "error", "repro", "attempt", "verification");
     private readonly ComboBox _verification = new() { Width = 300 };
+    public string? RefineEventId { get; private set; }
+    public string? RefineEventTitle { get; private set; }
 
     public DevEventsWindow(Window owner, AppStore store, string sessionId)
     {
@@ -43,6 +45,13 @@ internal sealed class DevEventsWindow : Window
         panel.Children.Add(Label("사건 목록"));
         _events.SelectionChanged += (_, _) => RefreshDetails();
         panel.Children.Add(_events);
+        panel.Children.Add(Button("사건 흐름으로 묶기", () =>
+        {
+            var selected = _events.SelectedItem as AppStore.DevEventRow ?? throw new InvalidOperationException("사건을 선택하세요.");
+            RefineEventId = selected.Id;
+            RefineEventTitle = selected.Title;
+            DialogResult = true;
+        }));
         panel.Children.Add(Row(Button("재개", () => SetState("open")), Button("재검증됨", () => SetState("resolved_verified")),
             Button("재검증 없음", () => SetState("resolved_unverified")), Button("중단", () => SetState("abandoned"))));
         panel.Children.Add(Label("관찰·검증 메모 (검증 항목은 결과를 선택하세요)"));
