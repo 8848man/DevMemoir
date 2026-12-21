@@ -25,6 +25,7 @@ public partial class MainWindow
             "app-change" => "앱 전환 " + (step.Mode ?? "first"),
             "reduce" => $"N장 {step.Count} · {step.Mode ?? "count"}",
             "split-screen" => $"작업 화면 · {step.Mode ?? "window"} · 최소 {step.MinCount} · 최대 {step.MaxGroups}",
+            "event-flow" => "사건 흐름" + (step.IncludeSuggested ? " · 제안 포함" : ""),
             _ => step.Command
         });
         return $"정제 결과 · {string.Join(" → ", labels)} · {DateTimeOffset.Parse(history.CreatedAt).LocalDateTime:g} · " +
@@ -66,16 +67,18 @@ public partial class MainWindow
         _refineLoading = true;
         RefineOmitCombo.SelectedIndex = steps.FirstOrDefault(x => x.Command is "representative" or "idle" or "app-change")?.Command switch
         { "representative" => 1, "idle" => 2, "app-change" => 3, _ => 0 };
-        RefineGroupCombo.SelectedIndex = steps.FirstOrDefault(x => x.Command is "reduce" or "split-screen")?.Command switch
-        { "reduce" => 1, "split-screen" => 2, _ => 0 };
+        RefineGroupCombo.SelectedIndex = steps.FirstOrDefault(x => x.Command is "reduce" or "split-screen" or "event-flow")?.Command switch
+        { "reduce" => 1, "split-screen" => 2, "event-flow" => 3, _ => 0 };
         ConfigureRefineModes();
         var omit = steps.FirstOrDefault(x => x.Command is "representative" or "idle" or "app-change");
-        var group = steps.FirstOrDefault(x => x.Command is "reduce" or "split-screen");
+        var group = steps.FirstOrDefault(x => x.Command is "reduce" or "split-screen" or "event-flow");
         SelectMode(RefineOmitModeCombo, omit?.Mode);
         SelectMode(RefineGroupModeCombo, group?.Mode);
         RefineKeepIdleCheck.IsChecked = omit?.KeepLastIdle == true;
         RefineCountText.Text = (group?.Command == "split-screen" ? group.MinCount : group?.Count ?? 10).ToString();
         RefineMaxText.Text = (group?.MaxGroups ?? 12).ToString();
+        RefineSuggestedCheck.IsChecked = group?.IncludeSuggested == true;
+        RefineRolesText.Text = group?.RoleOrder ?? "context,repro,error,before,attempt,after,verification";
         _refineLoading = false;
         UpdateRefinePreview();
     }
@@ -97,7 +100,9 @@ public partial class MainWindow
         RefineProjectCombo.SelectedValue = projectId ?? (_store.ListProjects().Count == 1 ? _store.ListProjects()[0].Id : null);
         RefineTitleText.Text = title;
         RefineOmitCombo.SelectedIndex = 0;
-        RefineGroupCombo.SelectedIndex = 0;
+        RefineGroupCombo.SelectedIndex = kind == "dev_event" ? 3 : 0;
+        RefineSuggestedCheck.IsChecked = false;
+        RefineRolesText.Text = "context,repro,error,before,attempt,after,verification";
         ConfigureRefineModes();
         RefineSidebar.Visibility = Visibility.Visible;
         RefineScrim.Visibility = Visibility.Visible;
@@ -154,7 +159,10 @@ public partial class MainWindow
         foreach (var (label, tag) in groupModes) RefineGroupModeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = tag });
         SelectMode(RefineGroupModeCombo, oldGroup);
         RefineGroupModeCombo.Visibility = groupModes.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        RefineCountLabel.Visibility = RefineCountText.Visibility = string.IsNullOrEmpty(group) ? Visibility.Collapsed : Visibility.Visible;
+        RefineSuggestedCheck.Visibility = RefineRolesLabel.Visibility = RefineRolesText.Visibility = group == "event-flow" ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var item in RefineGroupCombo.Items.OfType<ComboBoxItem>())
+            if (Equals(item.Tag, "event-flow")) item.IsEnabled = _refineInputKind == "dev_event";
+        RefineCountLabel.Visibility = RefineCountText.Visibility = group is "reduce" or "split-screen" ? Visibility.Visible : Visibility.Collapsed;
         RefineMaxLabel.Visibility = RefineMaxText.Visibility = group == "split-screen" ? Visibility.Visible : Visibility.Collapsed;
         RefineCountLabel.Text = group == "split-screen" ? "최소 장수" : "N";
     }
@@ -176,7 +184,7 @@ public partial class MainWindow
         var omit = SelectedTag(RefineOmitCombo);
         var group = SelectedTag(RefineGroupCombo);
         if (RefineProjectCombo.SelectedValue is not long project) throw new ArgumentException("프로젝트를 선택해 주세요.");
-        if (group is not null and not "" && !int.TryParse(RefineCountText.Text, out _))
+        if (group is "reduce" or "split-screen" && !int.TryParse(RefineCountText.Text, out _))
             throw new ArgumentException("장수를 숫자로 입력해 주세요.");
         if (group == "split-screen" && !int.TryParse(RefineMaxText.Text, out _))
             throw new ArgumentException("최대 묶음 수를 숫자로 입력해 주세요.");
@@ -187,7 +195,9 @@ public partial class MainWindow
             string.IsNullOrEmpty(group) ? null : new RefineStep(group, Mode: SelectedTag(RefineGroupModeCombo),
                 Count: group == "reduce" ? int.Parse(RefineCountText.Text) : 10,
                 MinCount: group == "split-screen" ? int.Parse(RefineCountText.Text) : 2,
-                MaxGroups: group == "split-screen" ? int.Parse(RefineMaxText.Text) : 12), _refineRerunOf);
+                MaxGroups: group == "split-screen" ? int.Parse(RefineMaxText.Text) : 12,
+                IncludeSuggested: group == "event-flow" && RefineSuggestedCheck.IsChecked == true,
+                RoleOrder: group == "event-flow" ? RefineRolesText.Text : null), _refineRerunOf);
     }
 
     private void UpdateRefinePreview()

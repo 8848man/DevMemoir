@@ -167,6 +167,54 @@ internal static class RefineSelfTest
             var splitRun = store.ConfirmRefine(new("selection", "[]", splitIds, project, "화면", null, new("split-screen")));
             Check(splitRun.ContentIds.Count == 3 && Count(root, "refine_runs") == 14, "C2 나누기 한 실행");
 
+            var eventId = store.OpenUserDevEvent(session, "합성 사건", "problem");
+            var flowIds = Enumerable.Range(0, 5).Select(i => Add(store, session, "Flow", "사건", "창 전환", (byte)(60 + i * 25))).ToArray();
+            var hypothesis = store.AddDevEventEntry(session, eventId, "hypothesis", "hypothesis", "agent:codex", "원인 가설");
+            store.AddUserDevCaptureLink(eventId, flowIds[0], "after");
+            store.AddUserDevCaptureLink(eventId, flowIds[1], "error");
+            store.AddUserDevCaptureLink(eventId, flowIds[2], "before");
+            store.AddUserDevCaptureLink(eventId, flowIds[3], "verification");
+            store.AddUserDevCaptureLink(eventId, flowIds[1], "after"); // Earlier role must win.
+            store.SuggestDevEvidence(session, eventId, "capture", flowIds[4].ToString(), "repro", "agent:codex");
+            using (var db = new SqliteConnection($"Data Source={Path.Combine(root, "devmemoir.db")}"))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = """
+                    DELETE FROM dev_event_evidence WHERE event_id=$event AND link_state='suggested' AND evidence_id<>$suggested;
+                    UPDATE dev_event_evidence SET entry_id=$entry WHERE event_id=$event AND evidence_id=$capture AND role='error';
+                    """;
+                cmd.Parameters.AddWithValue("$entry", hypothesis);
+                cmd.Parameters.AddWithValue("$event", eventId);
+                cmd.Parameters.AddWithValue("$capture", flowIds[1].ToString());
+                cmd.Parameters.AddWithValue("$suggested", flowIds[4].ToString());
+                cmd.ExecuteNonQuery();
+            }
+            var flowRequest = new RefineRequest("dev_event", eventId, store.RefineInputIds("dev_event", eventId), project,
+                "사건 흐름", null, new("event-flow"));
+            var eventBefore = DatabaseSnapshot(root, "dev_events", "dev_event_entries", "dev_event_evidence");
+            var flowPreview = store.PreviewRefine(flowRequest);
+            Check(flowPreview.Parts.Single().Scenes.Select(x => x.Id)
+                .SequenceEqual(new[] { flowIds[1], flowIds[2], flowIds[0], flowIds[3] }), "G3 기본 역할 순서");
+            Check(flowPreview.Parts.Single().Scenes[0].Caption == "[error] 가설: 에이전트: 원인 가설", "G3 캡션 초안");
+            var flowRun = store.ConfirmRefine(flowRequest);
+            Check(store.ListContentCaptures(flowRun.ContentIds.Single()).Select(x => x.Id)
+                .SequenceEqual(flowPreview.Parts.Single().Scenes.Select(x => x.Id)), "G3 확정 순서");
+            var withSuggested = flowRequest with { Group = new("event-flow", IncludeSuggested: true) };
+            var suggestedPreview = store.PreviewRefine(withSuggested);
+            Check(suggestedPreview.KeptCount == 5, $"G3 제안 링크 장수 {suggestedPreview.KeptCount}");
+            Check(suggestedPreview.Parts.Single().Scenes[0].Id == flowIds[4], "G3 제안 링크 순서");
+            Check(suggestedPreview.Parts.Single().Scenes[0].Caption == "[repro] (미확정)",
+                $"G3 제안 링크 캡션 {suggestedPreview.Parts.Single().Scenes[0].Caption}");
+            var suggestedRun = store.ConfirmRefine(withSuggested);
+            Check(DatabaseSnapshot(root, "dev_events", "dev_event_entries", "dev_event_evidence") == eventBefore,
+                "G3 사건·링크 불변");
+            var customOrder = flowRequest with { Group = new("event-flow", RoleOrder: "after,error,before,context,repro,attempt,verification") };
+            Check(store.PreviewRefine(customOrder).Parts.Single().Scenes.First().Id == flowIds[0], "G3 사용자 역할 순서");
+            try { store.PreviewRefine(flowRequest with { Group = new("event-flow", RoleOrder: "after,error") });
+                throw new InvalidOperationException("G3 invalid role order accepted"); }
+            catch (ArgumentException) { }
+
             var idleIds = new List<long> { Add(store, session, "Idle", "X", "창 전환", 45) };
             for (var i = 0; i < 4; i++) idleIds.Add(Add(store, session, "Idle", "X", "유휴 확인", 45));
             idleIds.Add(Add(store, session, "Idle", "Y", "유휴 확인", 145));
@@ -202,9 +250,11 @@ internal static class RefineSelfTest
             store.DeleteDraftContent(second.ContentIds[0]);
             foreach (var contentId in splitRun.ContentIds) store.DeleteDraftContent(contentId);
             foreach (var contentId in combinationContents) store.DeleteDraftContent(contentId);
+            store.DeleteDraftContent(flowRun.ContentIds.Single());
+            store.DeleteDraftContent(suggestedRun.ContentIds.Single());
             Check(Count(root, "refine_runs") == 0 && Count(root, "refine_run_contents") == 0, "7.2 결과 삭제 정리");
             File.WriteAllText(resultPath, JsonSerializer.Serialize(new { success = true,
-                checks = new[] { "C1-C6", "P1-P3", "G1-G2", "7.2" }, noRemoteTransfers = true }));
+                checks = new[] { "C1-C6", "P1-P3", "G1-G3", "7.2" }, noRemoteTransfers = true }));
         }
         catch (Exception ex)
         {

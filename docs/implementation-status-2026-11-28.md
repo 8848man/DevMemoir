@@ -195,3 +195,9 @@
 - `publish-receipt` 가져오기·출처 열(`manual`/`publish-receipt`)·`bundleId`→장면 목록 저장은 구현하지 않았다(명세 8장 M6 이후, 볼트 ADR-014 ④단계).
 - 검증: 로컬 Windows 10.0.26300, .NET SDK 10.0.401에서 Debug 빌드 경고 0·오류 0. 합성 `--self-test-store`·`--self-test-refine`·`--self-test-exclusion`·`--self-test-event-pipe`·`--self-test-mouse-hook`·`--self-test-ui`·`--self-test-privacy-ui` 종료 코드 0. 새 문구를 화면에서 눈으로 본 확인은 하지 않았다(자체 점검은 문구를 검사하지 않음).
 - 2026-12-17 `origin/main` `d61310a`(M4-10 세션 색인, #44) 위로 옮기며 충돌을 두 내용 모두 남기는 쪽으로 풀었고, 세션 색인 확인 창의 "담지 않는 항목"과 명세 M4-10·구현 설계 9.1절의 `발행 정보`를 `사용 기록`으로 맞췄다. Release 빌드 경고 0·오류 0, `dotnet test` 종료 0, `--self-test-store`·`--self-test-session-index`·`--self-test-refine`·`--self-test-event-pipe`·`--self-test-exclusion`·`--self-test-ui`·`--self-test-privacy-ui` 종료 코드 0.
+
+## 2026-12-21 M4-09 사건 흐름 정제 첫 구현 후보
+
+- `origin/main` `4e28ee4`(M4-01·M4-04 사건 화면과 확정 링크 구현 포함)에서 시작했다. 사건 화면의 선택한 사건에서 정제 패널을 열고, `event-flow` 묶기 명령으로 확정된 capture 링크를 역할 순서·역할 내 시간순으로 새 콘텐츠 초안에 넣는다. 같은 장면의 여러 역할은 앞 역할만 남긴다. 역할 순서는 사용자가 바꿀 수 있고, 제안 링크 포함은 기본 꺼짐이다. 캡션 초안에는 역할·가설·에이전트 작성자·미확정 표시를 넣는다. 기존 `refine_runs` 기록과 확정 트랜잭션을 사용하며 사건·항목·증거 링크는 읽기만 한다.
+- 검증: Windows 10.0.26300, .NET SDK 10.0.401에서 NuGet 복원 뒤 Debug 빌드 경고 0·오류 0. 합성 `--self-test-refine` 결과 `%TEMP%/devmemoir-refine-check.json`의 `success: true`: G3 확정 링크 4개, 제안 링크 포함 시 5개, 기본·사용자 역할 순서, 캡션 초안, 사건·링크 행 불변과 기존 C1–C6·P1–P3·G1–G2·7.2 확인. `--self-test-ui` 종료 코드 0. 사용자 화면이나 다른 앱 창은 촬영하지 않았다.
+- 남음: 실제 개발 세션의 사건 화면→정제 패널→콘텐츠 초안 수동 조작과 역할 순서 입력 사용성은 확인하지 않았다. 따라서 M4-09는 검증 완료가 아니다. 열린 PR #42·#43의 겹치는 파일은 이미 main에 병합된 대체 PR #44·#45 내용이며, 해당 PR을 변경하지 않았다.

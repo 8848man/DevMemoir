@@ -5,7 +5,8 @@ using Microsoft.Data.Sqlite;
 namespace DevMemoir.App.Data;
 
 internal sealed record RefineStep(string Command, int CommandVersion = 1, string? Mode = null, int Count = 10,
-    int MinCount = 2, int MaxGroups = 12, bool KeepLastIdle = false);
+    int MinCount = 2, int MaxGroups = 12, bool KeepLastIdle = false,
+    bool IncludeSuggested = false, string? RoleOrder = null);
 internal sealed record RefineRequest(string InputKind, string InputRef, IReadOnlyList<long> CaptureIds,
     long ProjectId, string Title, RefineStep? Omit, RefineStep? Group, string? RerunOf = null);
 internal sealed record RefineScene(long Id, string CapturedAt, string Trigger, string App, string Window,
@@ -69,6 +70,8 @@ internal sealed partial class AppStore
         {
             "session" => ListCapturesForSession(reference).Select(x => x.Id).ToList(),
             "content" when long.TryParse(reference, out var id) => ListContentCaptures(id).Select(x => x.Id).ToList(),
+            "dev_event" => ListDevEvidence(reference).Where(x => x.Kind == "capture" && (x.State is "confirmed" or "suggested")
+                && long.TryParse(x.Id, out _)).Select(x => long.Parse(x.Id)).Distinct().ToList(),
             _ => throw new ArgumentException("지원하지 않는 입력입니다.")
         };
     }
@@ -115,25 +118,31 @@ internal sealed partial class AppStore
         var available = scenes.Where(x => x.PayloadPath is not null && File.Exists(x.PayloadPath)).ToList();
         if (available.Count != scenes.Count) notices.Add($"이미지 없는 장면 {scenes.Count - available.Count}개 제외");
         var omitted = request.Omit is null ? available : ApplyOmit(available, request.Omit, notices);
-        var parts = request.Group is null ? new List<RefinePart> { new("", omitted) } : ApplyGroup(omitted, request.Group, notices);
+        var parts = request.Group?.Command == "event-flow"
+            ? ApplyEventFlow(db, request, omitted, notices)
+            : request.Group is null ? new List<RefinePart> { new("", omitted) } : ApplyGroup(omitted, request.Group, notices);
         parts.RemoveAll(x => x.Scenes.Count == 0);
         var omitKept = omitted.Select(x => x.Id).ToHashSet();
         var kept = parts.SelectMany(x => x.Scenes).Select(x => x.Id).ToHashSet();
-        var previewScenes = scenes.Select(x => new RefinePreviewScene(x, kept.Contains(x.Id),
+        var resultScenes = parts.SelectMany(x => x.Scenes).ToDictionary(x => x.Id);
+        var previewScenes = scenes.Select(x => new RefinePreviewScene(resultScenes.GetValueOrDefault(x.Id) ?? x, kept.Contains(x.Id),
             x.PayloadPath is null || !File.Exists(x.PayloadPath) ? "이미지 없음" : kept.Contains(x.Id) ? "남김"
             : !omitKept.Contains(x.Id) ? request.Omit?.Command switch
             { "representative" => "반복 묶음", "idle" => "기다린 화면", "app-change" => "같은 앱 구간", _ => "생략" }
-            : "N장 구간에서 다른 장면 선택" )).ToList();
+            : request.Group?.Command == "event-flow" ? "확정된 사건 링크 없음" : "N장 구간에서 다른 장면 선택" )).ToList();
+        if (request.Group?.Command == "event-flow" && parts.Count > 0)
+            previewScenes = previewScenes.OrderBy(x => kept.Contains(x.Scene.Id)
+                ? parts[0].Scenes.ToList().FindIndex(s => s.Id == x.Scene.Id) : int.MaxValue).ToList();
         return new RefinePreview(previewScenes, parts, notices);
     }
 
     private static void ValidateRefine(RefineRequest request)
     {
-        if (request.InputKind is not ("session" or "selection" or "content") || string.IsNullOrWhiteSpace(request.Title)
+        if (request.InputKind is not ("session" or "selection" or "content" or "dev_event") || string.IsNullOrWhiteSpace(request.Title)
             || request.ProjectId <= 0 || (request.Omit is null && request.Group is null))
             throw new ArgumentException("정제 입력·프로젝트·제목·명령을 확인해 주세요.");
         if (request.Omit is { Command: not ("representative" or "idle" or "app-change") }
-            || request.Group is { Command: not ("reduce" or "split-screen") }
+            || request.Group is { Command: not ("reduce" or "split-screen" or "event-flow") }
             || request.Omit is { CommandVersion: not 1 } || request.Group is { CommandVersion: not 1 })
             throw new ArgumentException("허용되지 않은 정제 명령입니다.");
         if (request.Group is { Command: "reduce" } reduce && (reduce.Count is < 1 or > 200 || reduce.Mode is not (null or "count" or "time")))
@@ -145,6 +154,57 @@ internal sealed partial class AppStore
             throw new ArgumentException("앱 구간 값을 확인해 주세요.");
         if (request.Omit is { Command: "representative" } representative && representative.Mode is not (null or "representative" or "first" or "last"))
             throw new ArgumentException("대표 장면 값을 확인해 주세요.");
+        if (request.Group is { Command: "event-flow" } flow)
+        {
+            if (request.InputKind != "dev_event") throw new ArgumentException("사건 흐름은 사건 입력에서만 실행할 수 있습니다.");
+            ParseRoleOrder(flow.RoleOrder);
+        }
+    }
+
+    private static readonly string[] DefaultRoleOrder = ["context", "repro", "error", "before", "attempt", "after", "verification"];
+
+    private static string[] ParseRoleOrder(string? value)
+    {
+        var roles = value is null ? DefaultRoleOrder : value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (roles.Length != DefaultRoleOrder.Length || roles.Distinct(StringComparer.Ordinal).Count() != roles.Length
+            || roles.Any(role => !DefaultRoleOrder.Contains(role, StringComparer.Ordinal)))
+            throw new ArgumentException("역할 순서에는 일곱 역할을 한 번씩 쉼표로 구분해 입력해 주세요.");
+        return roles;
+    }
+
+    private static List<RefinePart> ApplyEventFlow(SqliteConnection db, RefineRequest request,
+        List<RefineScene> input, List<string> notices)
+    {
+        var step = request.Group!;
+        var roles = ParseRoleOrder(step.RoleOrder);
+        var scenes = input.ToDictionary(x => x.Id);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT l.evidence_id,l.role,l.link_state,n.body,n.assertion,n.author
+            FROM dev_event_evidence l LEFT JOIN dev_event_entries n ON n.id=l.entry_id AND n.event_id=l.event_id
+            WHERE l.event_id=$event AND l.evidence_kind='capture'
+              AND (l.link_state='confirmed' OR ($suggested=1 AND l.link_state='suggested'))
+            """;
+        cmd.Parameters.AddWithValue("$event", request.InputRef);
+        cmd.Parameters.AddWithValue("$suggested", step.IncludeSuggested ? 1 : 0);
+        var links = new List<(long Id, string Role, bool Suggested, string? Body, string? Assertion, string? Author)>();
+        using (var rows = cmd.ExecuteReader())
+            while (rows.Read())
+                if (long.TryParse(rows.GetString(0), out var id) && scenes.ContainsKey(id))
+                    links.Add((id, rows.GetString(1), rows.GetString(2) == "suggested",
+                        rows.IsDBNull(3) ? null : rows.GetString(3), rows.IsDBNull(4) ? null : rows.GetString(4),
+                        rows.IsDBNull(5) ? null : rows.GetString(5)));
+        var selected = links.OrderBy(x => Array.IndexOf(roles, x.Role)).ThenBy(x => scenes[x.Id].CapturedAt)
+            .ThenBy(x => x.Id).ThenBy(x => x.Suggested).GroupBy(x => x.Id).Select(x => x.First()).ToList();
+        if (!step.IncludeSuggested && links.Count == 0) notices.Add("확정된 사건 장면 링크가 없습니다.");
+        return [new("", selected.Select(x =>
+        {
+            var prefix = x.Body is null ? "" : (x.Assertion == "hypothesis" ? "가설: " : "")
+                + (x.Author is not null && x.Author != "user" ? "에이전트: " : "");
+            var caption = $"[{x.Role}]" + (x.Body is null ? "" : $" {prefix}{x.Body}")
+                + (x.Suggested ? " (미확정)" : "");
+            return scenes[x.Id] with { Caption = caption };
+        }).ToList())];
     }
 
     private static List<RefineScene> ApplyOmit(List<RefineScene> input, RefineStep step, List<string> notices)
